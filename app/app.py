@@ -14,6 +14,7 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+from ad_parser import parse_ad  # noqa: E402
 from predict import explain, load_bundle, predict_many, predict_price, similar_listings  # noqa: E402
 
 st.set_page_config(page_title="Машины үнэ таамаглагч", page_icon="🚗", layout="wide",
@@ -77,46 +78,90 @@ def style_fig(fig, h=340):
 
 
 # ================================================================ Sidebar: оролт
+# Зар оруулсан бол түүний утгууд (session_state["imp"]) талбаруудын анхны утга болно.
+# imp_n-ийг widget key-д оруулснаар шинэ зар оруулах бүрт талбарууд шинэ утгаар дахин үүснэ.
+imp = st.session_state.get("imp", {})
+imp_n = st.session_state.get("imp_n", 0)
+clip = lambda v, lo, hi: max(lo, min(hi, v))  # noqa: E731
+
 with st.sidebar:
+    with st.expander("🔗 Зар оруулах (холбоос / текст)", expanded=not imp):
+        with st.form("import_form", border=False):
+            url_in = st.text_input("unegui.mn зарын холбоос", placeholder="https://www.unegui.mn/adv/...")
+            text_in = st.text_area("Зарын текст — заавал биш", height=110,
+                                   help="Зарын хуудаснаас «Үйлдвэрлэсэн он, Явсан, Мотор багтаамж…» хэсгийг "
+                                        "хуулж буулгавал гүйлт, мотор зэргийг мөн бөглөнө.")
+            submitted = st.form_submit_button("Бөглөх", width="stretch")
+        if submitted:
+            parsed, src = parse_ad(url_in.strip(), text_in, bundle)
+            if parsed.get("brand") in opt["brand_models"]:
+                st.session_state.update(imp=parsed, imp_src=src, imp_n=imp_n + 1)
+                st.rerun()
+            elif parsed and imp:
+                # Марк танигдаагүй ч текстээс утга олдсон бол өмнөх зар дээр нэмнэ
+                st.session_state.update(imp={**imp, **parsed}, imp_src=src, imp_n=imp_n + 1)
+                st.rerun()
+            else:
+                st.error("Марк/загварыг танисангүй. unegui.mn-ийн зарын холбоос оруулна уу "
+                         "(жишээ: …/adv/10912838_toyota-prius-41-2013-2026/).")
+        if imp:
+            st.success(f"✅ Бөглөсөн (эх сурвалж: {st.session_state.get('imp_src', '')}). Доор шалгаж засаарай.")
+            if st.button("Цэвэрлэх", width="stretch"):
+                st.session_state.update(imp={}, imp_n=imp_n + 1)
+                st.rerun()
+
     st.markdown("## 🚘 Машины мэдээлэл")
     brands = sorted(opt["brand_models"])
-    brand = st.selectbox("Марк", brands, index=brands.index("Toyota"))
+    brand = st.selectbox("Марк", brands, index=brands.index(imp.get("brand", "Toyota")), key=f"brand_{imp_n}")
     models = opt["brand_models"][brand]
-    model = st.selectbox("Загвар", models, index=models.index("Prius 41") if "Prius 41" in models else 0)
-    d = bundle["defaults"].get(f"{brand} {model}", {})
+    want_model = imp.get("model") if imp.get("brand") == brand else "Prius 41"
+    model = st.selectbox("Загвар", models, index=models.index(want_model) if want_model in models else 0,
+                         key=f"model_{brand}_{imp_n}")
+    # Загварын түгээмэл утгууд, дээр нь оруулсан зарын утгууд (зөвхөн тухайн марк/загварт)
+    d = dict(bundle["defaults"].get(f"{brand} {model}", {}))
+    if imp.get("brand") == brand and imp.get("model", model) == model:
+        d.update({k: v for k, v in imp.items() if v is not None})
     c1, c2 = st.columns(2)
-    year = c1.number_input("Үйлдвэрлэсэн он", 1990, 2026, 2015)
-    import_year = c2.number_input("Орж ирсэн он", int(year), 2026, 2026,
+    year = c1.number_input("Үйлдвэрлэсэн он", 1990, 2026, clip(int(d.get("year", 2015)), 1990, 2026),
+                           key=f"year_{imp_n}")
+    import_year = c2.number_input("Орж ирсэн он", int(year), 2026,
+                                  clip(int(d.get("import_year", 2026)), int(year), 2026), key=f"imp_year_{imp_n}",
                                   help="Монголд орж ирсэн он. Зарын ~48% нь 2026 онд орж ирсэн (Монголд унаагүй) "
                                        "машин бөгөөд эдгээр нь Монголд олон жил унасан машинаас үнэтэй байдаг.")
-    mileage = st.number_input("Гүйлт (км)", 0, 1_000_000, 120_000, step=5_000)
+    km0 = d.get("mileage")
+    km0 = 120_000 if km0 is None or (isinstance(km0, float) and np.isnan(km0)) else clip(int(km0), 0, 1_000_000)
+    mileage = st.number_input("Гүйлт (км)", 0, 1_000_000, km0, step=5_000, key=f"km_{brand}_{model}_{imp_n}")
 
     def pick(label, key, default, container=st):
         o = opt[key]
         return container.selectbox(label, o, index=o.index(default) if default in o else 0,
-                                   key=f"{key}_{brand}_{model}")
+                                   key=f"{key}_{brand}_{model}_{imp_n}")
 
     with st.expander("⚙️ Техникийн үзүүлэлт", expanded=False):
         st.caption("Загвар сонгоход түгээмэл утгаар автоматаар бөглөгдөнө.")
-        engine = st.number_input("Мотор багтаамж (л)", 0.0, 8.0, float(d.get("engine") or 2.0), step=0.1,
-                                 key=f"eng_{brand}_{model}")
+        eng0 = d.get("engine")
+        eng0 = 2.0 if eng0 is None or np.isnan(float(eng0)) else clip(float(eng0), 0.0, 8.0)
+        engine = st.number_input("Мотор багтаамж (л)", 0.0, 8.0, eng0, step=0.1, key=f"eng_{brand}_{model}_{imp_n}")
         fuel = pick("Түлш", "fuel", d.get("fuel", "Бензин"))
-        gearbox = pick("Хурдны хайрцаг", "gearbox", "Автомат")
+        gearbox = pick("Хурдны хайрцаг", "gearbox", d.get("gearbox", "Автомат"))
         drive = pick("Хөтлөгч", "drive", d.get("drive"))
         body = pick("Төрөл", "body", d.get("body"))
         steering = pick("Хүрдний байрлал", "steering", d.get("steering", "Буруу"))
-        doors = st.selectbox("Хаалга", [2, 3, 4, 5, 6], index=[2, 3, 4, 5, 6].index(int(d.get("doors") or 5)),
-                             key=f"doors_{brand}_{model}")
+        dr0 = d.get("doors")
+        dr0 = 5 if dr0 is None or np.isnan(float(dr0)) else clip(int(dr0), 2, 6)
+        doors = st.selectbox("Хаалга", [2, 3, 4, 5, 6], index=[2, 3, 4, 5, 6].index(dr0),
+                             key=f"doors_{brand}_{model}_{imp_n}")
     with st.expander("🎨 Нэмэлт мэдээлэл", expanded=False):
-        color = pick("Гадна өнгө", "color", "Цагаан")
-        interior = pick("Дотор өнгө", "interior", "Хар")
-        condition = pick("Нөхцөл", "condition", "Тодорхойгүй")
-        leasing = pick("Лизинг", "leasing", "Тодорхойгүй")
-        city = pick("Хот / аймаг", "city", "Улаанбаатар")
-        district = pick("Дүүрэг", "district", "Хан-Уул")
+        color = pick("Гадна өнгө", "color", d.get("color", "Цагаан"))
+        interior = pick("Дотор өнгө", "interior", d.get("interior", "Хар"))
+        condition = pick("Нөхцөл", "condition", d.get("condition", "Тодорхойгүй"))
+        leasing = pick("Лизинг", "leasing", d.get("leasing", "Тодорхойгүй"))
+        city = pick("Хот / аймаг", "city", d.get("city", "Улаанбаатар"))
+        district = pick("Дүүрэг", "district", d.get("district", "Хан-Уул"))
 
     st.markdown("## 💰 Зарын үнэ шалгах")
-    asking = st.number_input("Зарын үнэ (сая ₮) — заавал биш", 0.0, 2000.0, 0.0, step=1.0,
+    ask0 = clip(float(imp.get("price") or 0) / 1e6, 0.0, 2000.0)
+    asking = st.number_input("Зарын үнэ (сая ₮) — заавал биш", 0.0, 2000.0, ask0, step=1.0, key=f"ask_{imp_n}",
                              help="Зарагдаж буй үнийг оруулбал зах зээлийн үнэтэй харьцуулна.")
     st.markdown('<p class="muted">unegui.mn-ийн 1,318 зар дээр сургасан XGBoost + LightGBM + CatBoost ансамбль.</p>',
                 unsafe_allow_html=True)
@@ -177,7 +222,7 @@ with tab_pred:
                                  text=["Зарын үнэ"], textposition="bottom center", name="Зарын үнэ"))
         fig.update_yaxes(visible=False, range=[0, 1]); fig.update_xaxes(title="сая ₮", range=[lo_x, hi_x])
         st.plotly_chart(style_fig(fig, 170).update_layout(showlegend=False, margin=dict(t=10, b=10)),
-                        use_container_width=True)
+                        width="stretch")
 
     st.write("")
     c1, c2 = st.columns([1.1, 1], gap="large")
@@ -195,7 +240,7 @@ with tab_pred:
             increasing=dict(marker=dict(color=GREEN)), decreasing=dict(marker=dict(color=RED)),
             totals=dict(marker=dict(color=BLUE)), connector=dict(line=dict(color="#c9d1db", width=1))))
         fig.update_yaxes(autorange="reversed"); fig.update_xaxes(title="сая ₮")
-        st.plotly_chart(style_fig(fig, 420).update_layout(showlegend=False), use_container_width=True)
+        st.plotly_chart(style_fig(fig, 420).update_layout(showlegend=False), width="stretch")
         st.caption("SHAP аргаар: өгөгдлийн дундаж машинаас эхлээд шинж чанар бүр үнийг хэдэн сая ₮-өөр "
                    "өсгөж (ногоон) эсвэл бууруулж (улаан) байгааг харуулна.")
 
@@ -212,7 +257,7 @@ with tab_pred:
         fig.add_trace(go.Scatter(x=[mileage / 1000], y=[r["price"] / 1e6], mode="markers",
                                  marker=dict(size=12, color="#1c2733"), name="Таны машин"))
         fig.update_xaxes(title="Гүйлт (мянган км)"); fig.update_yaxes(title="сая ₮")
-        st.plotly_chart(style_fig(fig, 270).update_layout(margin=dict(t=30)), use_container_width=True)
+        st.plotly_chart(style_fig(fig, 270).update_layout(margin=dict(t=30)), width="stretch")
 
         yrs_data = L[(L.brand == brand) & (L.model == model)].year
         y0 = int(min(yrs_data.min() if len(yrs_data) else year, year)) - 1
@@ -227,7 +272,7 @@ with tab_pred:
         fig.add_trace(go.Scatter(x=[year], y=[r["price"] / 1e6], mode="markers", marker=dict(size=12, color="#1c2733"),
                                  name="Таны машин"))
         fig.update_xaxes(title="Үйлдвэрлэсэн он", dtick=1); fig.update_yaxes(title="сая ₮")
-        st.plotly_chart(style_fig(fig, 250).update_layout(margin=dict(t=10), showlegend=False), use_container_width=True)
+        st.plotly_chart(style_fig(fig, 250).update_layout(margin=dict(t=10), showlegend=False), width="stretch")
         st.caption("Monotonic хязгаарлалтын ачаар гүйлт нэмэгдэх, машин хуучрах тусам үнэ заавал буурна.")
 
 # ================================================================ 2. Харьцуулалт
@@ -242,7 +287,7 @@ with tab_cmp:
             "Машин": sim.brand + " " + sim.model, "Он": sim.year, "Гүйлт (км)": sim.mileage,
             "Зарын үнэ (сая ₮)": sim.price / 1e6, "Загварын үнэлгээ (сая ₮)": sim.pred / 1e6,
             "Зөрүү %": (sim.price - sim.pred) / sim.pred * 100, "Дүгнэлт": verdict, "Зар": sim.url})
-        st.dataframe(view, hide_index=True, use_container_width=True, column_config={
+        st.dataframe(view, hide_index=True, width="stretch", column_config={
             "Гүйлт (км)": st.column_config.NumberColumn(format="%d"),
             "Зарын үнэ (сая ₮)": st.column_config.NumberColumn(format="%.1f"),
             "Загварын үнэлгээ (сая ₮)": st.column_config.NumberColumn(format="%.1f"),
@@ -257,7 +302,7 @@ with tab_cmp:
             fig.add_trace(go.Scatter(x=[mileage / 1000], y=[asking], mode="markers",
                                      marker=dict(size=14, color="#1c2733", symbol="triangle-down"), name="Зарын үнэ"))
         fig.update_xaxes(title="Гүйлт (мянган км)"); fig.update_yaxes(title="Үнэ (сая ₮)")
-        st.plotly_chart(style_fig(fig, 380), use_container_width=True)
+        st.plotly_chart(style_fig(fig, 380), width="stretch")
     else:
         st.info("Өгөгдөлд ижил төстэй зар олдсонгүй.")
 
@@ -286,18 +331,18 @@ with tab_model:
     cols = ["Загвар", "CV R²", "CV R² ±", "CV MAPE %", "CV MAPE ±", "Тест R2", "Тест MAPE %"]
     fmt = {c: "{:.3f}" for c in cols[1:]}
     st.markdown("**Тааруулсан загварууд ба ансамбль**")
-    st.dataframe(pd.DataFrame(M["tuned_results"])[cols].set_index("Загвар").style.format(fmt), use_container_width=True)
+    st.dataframe(pd.DataFrame(M["tuned_results"])[cols].set_index("Загвар").style.format(fmt), width="stretch")
     st.markdown("**Анхны 7 загварын харьцуулалт**")
-    st.dataframe(pd.DataFrame(M["baseline_results"])[cols].set_index("Загвар").style.format(fmt), use_container_width=True)
+    st.dataframe(pd.DataFrame(M["baseline_results"])[cols].set_index("Загвар").style.format(fmt), width="stretch")
     st.markdown("**Monotonic хязгаарлалтын нөлөө**")
-    st.dataframe(pd.DataFrame(M["monotonic"]).set_index(["Загвар", "Төрөл"]).round(1), use_container_width=True)
+    st.dataframe(pd.DataFrame(M["monotonic"]).set_index(["Загвар", "Төрөл"]).round(1), width="stretch")
     g1, g2 = st.columns(2)
     for col, (f, cap) in zip([g1, g2, g1, g2, g1, g2], [
             ("07_model_comparison", "Загваруудын харьцуулалт"), ("12_monotonic_demo", "Monotonic хязгаарлалт"),
             ("09_feature_importance", "SHAP — шинж чанарын ач холбогдол"), ("11_shap_beeswarm", "SHAP beeswarm"),
             ("14_conformal_intervals", "Conformal интервал"), ("08_actual_vs_pred", "Бодит ба таамагласан үнэ")]):
         if (FIG_DIR / f"{f}.png").exists():
-            col.image(str(FIG_DIR / f"{f}.png"), caption=cap, use_container_width=True)
+            col.image(str(FIG_DIR / f"{f}.png"), caption=cap, width="stretch")
 
 # ================================================================ 4. Өгөгдөл судлах
 with tab_data:
@@ -332,11 +377,11 @@ with tab_data:
                          hover_data={"mileage": ":,", "year": True}, opacity=.75, color_discrete_map=cmap,
                          category_orders={"Марк ": list(top8) + ["Бусад"]})
         fig.update_xaxes(title="Үйлдвэрлэсэн он"); fig.update_yaxes(title="Үнэ (сая ₮, log)")
-        c1.plotly_chart(style_fig(fig, 380).update_layout(title="Он ба үнэ"), use_container_width=True)
+        c1.plotly_chart(style_fig(fig, 380).update_layout(title="Он ба үнэ"), width="stretch")
         tm_ = Dp.groupby("Машин").agg(n=("Үнэ", "size"), med=("Үнэ", "median")).query("n >= 3").sort_values("n").tail(15)
         fig = px.bar(tm_, x="n", y=tm_.index, orientation="h", color="med", color_continuous_scale="Blues",
                      labels={"n": "Зарын тоо", "y": "", "med": "Медиан (сая ₮)"})
-        c2.plotly_chart(style_fig(fig, 380).update_layout(title="Түгээмэл загварууд"), use_container_width=True)
+        c2.plotly_chart(style_fig(fig, 380).update_layout(title="Түгээмэл загварууд"), width="stretch")
 
         st.subheader("🏷️ Зах зээлийн үнээс хамгийн хямд зарууд")
         st.markdown('<p class="muted">Зарын үнэ нь загварын 80% интервалын доод хязгаараас доогуур байгаа зарууд '
@@ -345,7 +390,7 @@ with tab_data:
         st.dataframe(pd.DataFrame({
             "Машин": deals.brand + " " + deals.model, "Он": deals.year, "Гүйлт (км)": deals.mileage,
             "Зарын үнэ (сая ₮)": deals.price / 1e6, "Загварын үнэлгээ (сая ₮)": deals.pred / 1e6,
-            "Зөрүү %": deals.gap, "Зар": deals.url}), hide_index=True, use_container_width=True, column_config={
+            "Зөрүү %": deals.gap, "Зар": deals.url}), hide_index=True, width="stretch", column_config={
             "Гүйлт (км)": st.column_config.NumberColumn(format="%d"),
             "Зарын үнэ (сая ₮)": st.column_config.NumberColumn(format="%.1f"),
             "Загварын үнэлгээ (сая ₮)": st.column_config.NumberColumn(format="%.1f"),

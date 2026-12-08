@@ -14,7 +14,10 @@ car_price_project/
 ├── src/
 │   ├── preprocess.py                  # Цэвэрлэгээ, шинж чанар үүсгэх, preprocessing pipeline
 │   ├── modeling.py                    # Monotonic загварууд, repeated CV, conformal интервал, SHAP
-│   └── predict.py                     # Таамаглах, интервал, SHAP тайлбар, ижил төстэй зар
+│   ├── predict.py                     # Таамаглах, интервал, SHAP тайлбар, ижил төстэй зар
+│   ├── ad_parser.py                   # unegui.mn зарын холбоос / текстээс мэдээлэл задлах
+│   └── train.py                       # Эцсийн загварыг notebook-гүйгээр дахин сургах
+├── tests/                             # pytest тестүүд (цэвэрлэгээ, monotonic, SHAP, зар задлах)
 ├── models/
 │   ├── car_price_model.joblib         # Сургасан эцсийн загвар
 │   └── metrics.json                   # Бүх үнэлгээний үр дүн
@@ -24,16 +27,35 @@ car_price_project/
 │   ├── figures/                       # Бүх график
 │   ├── make_report.py                 # Тайлан үүсгэх скрипт
 │   └── Тайлан_Машины_үнэ_таамаглал.docx
-└── requirements.txt
+├── requirements.txt                   # Апп-д (хувилбар тогтоосон, Streamlit Cloud ашиглана)
+├── requirements-dev.txt               # Notebook, тайлан, тест
+└── packages.txt                       # Streamlit Cloud-д LightGBM-д хэрэгтэй libgomp1
 ```
 
 ## Суулгах, ажиллуулах
 
+Python 3.12 шаардлагатай. Сангуудын хувилбар `requirements.txt`-д яг тогтоогдсон, учир нь хадгалсан
+загвар (`.joblib`) өөр хувилбар дээр ачаалагдахгүй байж болно.
+
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt        # зөвхөн апп
+pip install -r requirements-dev.txt    # notebook, тайлан, тест
 ```
 
-Notebook-ийг дахин ажиллуулж загварыг сургах (≈10–15 мин):
+Эцсийн загварыг notebook-гүйгээр, тааруулсан параметрээр (`models/metrics.json`) хурдан дахин сургах (≈1 мин):
+
+```bash
+python src/train.py                    # models/car_price_model.joblib-г шинэчилнэ
+python src/train.py --out other.joblib # өөр газар хадгалах
+```
+
+Тест ажиллуулах:
+
+```bash
+pytest -q
+```
+
+Гиперпараметрийн хайлт, EDA, график бүгдийг дахин гаргахын тулд notebook-ийг ажиллуулна (≈10–15 мин):
 
 ```bash
 jupyter nbconvert --to notebook --execute --inplace notebooks/car_price_prediction.ipynb --ExecutePreprocessor.timeout=3600
@@ -67,6 +89,9 @@ predict_price({"brand": "Toyota", "model": "Prius 41", "year": 2014,
 
 ## Аппын боломжууд
 
+- **Зар оруулах** — unegui.mn зарын холбоосыг буулгахад марк, загвар, он автоматаар бөглөгдөнө
+  (зар өгөгдөлд байгаа бол бүх талбар). Зарын текстийг хуулж буулгавал гүйлт, мотор, үнэ зэргийг ч уншина.
+  Сайт автомат хүсэлтийг хаадаг тул хуудсыг татахгүй.
 - Үнийн таамаглал + 80% интервал, ховор загварт анхааруулга
 - **Зарын үнэ шалгах** — «хямд / зах зээлийн үнэд / үнэтэй» дүгнэлт
 - **«Үнэ хэрхэн бүрдэв?»** — SHAP waterfall
@@ -75,3 +100,12 @@ predict_price({"brand": "Toyota", "model": "Prius 41", "year": 2014,
 - Өгөгдөл судлах, зах зээлээс хамгийн хямд зарууд
 
 Нарийвчилсан үр дүнг `reports/` доторх тайлан болон notebook-оос харна уу.
+
+## Интернэтэд байршуулах (Streamlit Community Cloud, үнэгүй)
+
+1. Өөрчлөлтүүдийг GitHub руу push хийнэ.
+2. <https://share.streamlit.io> → GitHub-аар нэвтэрнэ → **Create app**.
+3. Repository: энэ repo, Branch: `main`, Main file path: `app/app.py`.
+4. **Advanced settings** → Python version: **3.12**.
+5. **Deploy** — `requirements.txt`, `packages.txt`, `.streamlit/config.toml`-г автоматаар уншина.
+   Гарсан `*.streamlit.app` холбоосыг тайландаа оруулж болно.

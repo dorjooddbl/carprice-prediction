@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Орчин
+.venv/
+venv/
+.env
+
+# Streamlit нууц тохиргоо
+.streamlit/secrets.toml
+
+# Систем, IDE
+.DS_Store
+.vscode/
+.idea/
+
+# CatBoost-ийн түр файлууд
+catboost_info/
+
+# Word-ийн түр файл
+~$*.docx
