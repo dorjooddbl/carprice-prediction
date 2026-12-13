@@ -171,7 +171,7 @@ car = dict(brand=brand, model=model, year=year, import_year=import_year, mileage
            interior=interior, condition=condition, leasing=leasing, city=city, district=district)
 r = predict_price(car, bundle)
 
-st.title("Авто машины үнэ таамаглах систем Emoji")
+st.title("Авто машины үнэ таамаглах систем")
 tab_pred, tab_cmp, tab_model, tab_data = st.tabs(
     ["📊 Үнэлгээ", "🔍 Зах зээлийн харьцуулалт", "🧠 Загварын тухай", "📈 Өгөгдөл судлах"])
 
