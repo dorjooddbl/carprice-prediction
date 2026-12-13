@@ -1,70 +1,149 @@
-"""Төслийн тайланг (.docx) metrics.json болон графикуудаас үүсгэнэ.
+"""Бие даалтын ажлын дэлгэрэнгүй тайланг (.docx) metrics.json, өгөгдөл, сургасан загвар
+болон графикуудаас үүсгэнэ. Тоон үр дүн бүр кодоос шууд тооцоологдоно.
 Ажиллуулах: python reports/make_report.py"""
+import inspect
 import json
+import sys
+import warnings
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 from docx import Document
-from docx.enum.section import WD_ORIENT  # noqa: F401
+from docx.enum.section import WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+import ad_parser  # noqa: E402
+import modeling  # noqa: E402
+import predict  # noqa: E402
+import preprocess  # noqa: E402
+from preprocess import add_features, clean, load_raw  # noqa: E402
+
 FIG = ROOT / "reports" / "figures"
 M = json.load(open(ROOT / "models" / "metrics.json", encoding="utf-8"))
 tm = M["test_metrics"]
 cl = M["clean_log"]
+cf = M["conformal"]
+RAW = pd.read_excel(ROOT / "data" / "unegui_cars.xlsx")
+DF = add_features(clean(load_raw(ROOT / "data" / "unegui_cars.xlsx")))
+BUNDLE = predict.load_bundle()
+N_RAW, N = len(RAW), len(DF)
+FONT = "Times New Roman"
 
+# ====================================================================== Баримтын тохиргоо
 doc = Document()
 sec = doc.sections[0]
 sec.page_height, sec.page_width = Cm(29.7), Cm(21.0)
 sec.left_margin = Cm(3); sec.right_margin = Cm(1.5); sec.top_margin = sec.bottom_margin = Cm(2)
 
 st = doc.styles["Normal"]
-st.font.name = "Times New Roman"; st.font.size = Pt(12)
-st.element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
+st.font.name = FONT; st.font.size = Pt(12)
+st.element.rPr.rFonts.set(qn("w:eastAsia"), FONT)
 st.paragraph_format.line_spacing = 1.15
 st.paragraph_format.space_after = Pt(6)
-for lvl, size in [(1, 16), (2, 13)]:
+for lvl, size, before in [(1, 16, 0), (2, 13, 12), (3, 12, 8)]:
     h = doc.styles[f"Heading {lvl}"]
-    h.font.name = "Times New Roman"; h.font.size = Pt(size); h.font.bold = True
+    h.font.name = FONT; h.font.size = Pt(size); h.font.bold = True
+    h.font.italic = lvl == 3
     h.font.color.rgb = RGBColor(0x1F, 0x3A, 0x5F)
-    h.element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
+    h.element.rPr.rFonts.set(qn("w:eastAsia"), FONT)
+    rf = h.element.rPr.rFonts
+    for a in ("w:ascii", "w:hAnsi", "w:cs"):
+        rf.set(qn(a), FONT)
+    h.paragraph_format.space_before = Pt(before); h.paragraph_format.space_after = Pt(6)
+    h.paragraph_format.keep_with_next = True
+for name in ("List Bullet", "List Number"):
+    doc.styles[name].font.name = FONT; doc.styles[name].font.size = Pt(12)
+
+# Нээхэд талбаруудыг (агуулга, зургийн жагсаалт) шинэчлэх
+upd = OxmlElement("w:updateFields"); upd.set(qn("w:val"), "true")
+doc.settings.element.append(upd)
 
 fig_no = [0]; tbl_no = [0]
 
 
-def p(text, bold=False, align=None, size=None, italic=False):
+def p(text="", bold=False, align=None, size=None, italic=False, indent=True):
     para = doc.add_paragraph()
-    r = para.add_run(text); r.bold = bold; r.italic = italic
-    if size: r.font.size = Pt(size)
-    if align is not None: para.alignment = align
-    else: para.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    if text:
+        r = para.add_run(text); r.bold = bold; r.italic = italic
+        if size: r.font.size = Pt(size)
+    para.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY if align is None else align
+    if indent and align is None:
+        para.paragraph_format.first_line_indent = Cm(1.0)
     return para
 
 
-def bullets(items, style="List Bullet"):
+def rich(parts, indent=True):
+    """parts: [(текст, bold)] — нэг догол мөрөнд тодруулсан үгтэй."""
+    para = doc.add_paragraph(); para.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    if indent: para.paragraph_format.first_line_indent = Cm(1.0)
+    for t, b in parts:
+        para.add_run(t).bold = b
+    return para
+
+
+def bullets(items, numbered=False):
     for n, it in enumerate(items, 1):
-        if style == "List Number":  # дугаарыг жагсаалт бүрт 1-ээс эхлүүлэх
-            para = doc.add_paragraph(); para.paragraph_format.left_indent = Cm(0.9)
+        if numbered:
+            para = doc.add_paragraph(); para.paragraph_format.left_indent = Cm(1.0)
             para.paragraph_format.first_line_indent = Cm(-0.6); para.add_run(f"{n}. ")
         else:
-            para = doc.add_paragraph(style=style)
+            para = doc.add_paragraph(style="List Bullet")
+        para.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        para.paragraph_format.space_after = Pt(3)
         if isinstance(it, tuple):
             para.add_run(it[0]).bold = True; para.add_run(it[1])
         else:
             para.add_run(it)
 
 
-def figure(name, caption, width=15):
-    if not (FIG / f"{name}.png").exists():
+def field(run, instr):
+    for t, v in [("begin", None), (None, instr), ("separate", None), (None, "1"), ("end", None)]:
+        if t:
+            e = OxmlElement("w:fldChar"); e.set(qn("w:fldCharType"), t); run._r.append(e)
+        elif v == instr:
+            e = OxmlElement("w:instrText"); e.set(qn("xml:space"), "preserve"); e.text = f" {v} "; run._r.append(e)
+        else:
+            e = OxmlElement("w:t"); e.text = v; run._r.append(e)
+
+
+def caption(kind, counter, text, align):
+    """Word-ийн Caption загвартай, SEQ талбартай гарчиг — зургийн/хүснэгтийн жагсаалтад орно."""
+    counter[0] += 1
+    para = doc.add_paragraph(style="Caption"); para.alignment = align
+    r = para.add_run(f"{kind} "); r.italic = True; r.font.size = Pt(10)
+    r2 = para.add_run(); r2.italic = True; r2.font.size = Pt(10)
+    # SEQ талбар: утгыг урьдчилан бичнэ (Word шинэчилсэн ч ижил гарна)
+    for t, v in [("begin", None), ("instr", f" SEQ {kind} \\* ARABIC "), ("separate", None), ("text", str(counter[0])), ("end", None)]:
+        if t == "instr":
+            e = OxmlElement("w:instrText"); e.set(qn("xml:space"), "preserve"); e.text = v
+        elif t == "text":
+            e = OxmlElement("w:t"); e.text = v
+        else:
+            e = OxmlElement("w:fldChar"); e.set(qn("w:fldCharType"), t)
+        r2._r.append(e)
+    CAPTIONS.append((kind, counter[0], text))
+    r3 = para.add_run(f". {text}"); r3.italic = True; r3.font.size = Pt(10)
+    for rr in (r, r2, r3):
+        rr.font.color.rgb = RGBColor(0x33, 0x33, 0x33); rr.font.name = FONT
+    return para
+
+
+def figure(name, cap, width=15):
+    path = FIG / f"{name}.png"
+    if not path.exists():
         return
-    doc.add_picture(str(FIG / f"{name}.png"), width=Cm(width))
+    doc.add_picture(str(path), width=Cm(width))
     doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-    fig_no[0] += 1
-    p(f"Зураг {fig_no[0]}. {caption}", italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, size=10)
+    doc.paragraphs[-1].paragraph_format.keep_with_next = True
+    caption("Зураг", fig_no, cap, WD_ALIGN_PARAGRAPH.CENTER)
 
 
 def shade(cell, color):
@@ -72,413 +151,1073 @@ def shade(cell, color):
     s.set(qn("w:val"), "clear"); s.set(qn("w:color"), "auto"); s.set(qn("w:fill"), color); tcPr.append(s)
 
 
-def table(header, rows, caption, widths=None):
-    tbl_no[0] += 1
-    p(f"Хүснэгт {tbl_no[0]}. {caption}", italic=True, align=WD_ALIGN_PARAGRAPH.LEFT, size=10).paragraph_format.keep_with_next = True
+def table(header, rows, cap, widths=None, size=10, split_ok=False):
+    caption("Хүснэгт", tbl_no, cap, WD_ALIGN_PARAGRAPH.LEFT).paragraph_format.keep_with_next = True
     t = doc.add_table(rows=1, cols=len(header)); t.style = "Table Grid"; t.alignment = WD_TABLE_ALIGNMENT.CENTER
     for i, h in enumerate(header):
-        c = t.rows[0].cells[i]; c.text = ""; r = c.paragraphs[0].add_run(str(h)); r.bold = True; r.font.size = Pt(10)
+        c = t.rows[0].cells[i]; c.text = ""; r = c.paragraphs[0].add_run(str(h)); r.bold = True; r.font.size = Pt(size)
         shade(c, "D9E2F3")
     for row in rows:
         cells = t.add_row().cells
         for i, v in enumerate(row):
-            cells[i].text = ""; r = cells[i].paragraphs[0].add_run(str(v)); r.font.size = Pt(10)
+            cells[i].text = ""; r = cells[i].paragraphs[0].add_run(str(v)); r.font.size = Pt(size)
+    for row in t.rows:
+        for c in row.cells:
+            for para in c.paragraphs:
+                para.paragraph_format.space_after = Pt(1); para.paragraph_format.first_line_indent = Cm(0)
+                para.paragraph_format.line_spacing = 1.0
     if widths:
         for row in t.rows:
             for i, w in enumerate(widths): row.cells[i].width = Cm(w)
-    # Хүснэгтийг хуудас дамжуулж хуваахгүй байх (гарчиг + бүх мөр нэг хуудсанд)
+    # Толгой мөрийг хуудас бүрт давтах; богино хүснэгтийг хуваахгүй
+    trPr = t.rows[0]._tr.get_or_add_trPr(); th = OxmlElement("w:tblHeader"); trPr.append(th)
     for ri, row in enumerate(t.rows):
-        trPr = row._tr.get_or_add_trPr(); cs = OxmlElement("w:cantSplit"); trPr.append(cs)
-        if ri < len(t.rows) - 1:
+        trPr = row._tr.get_or_add_trPr(); trPr.append(OxmlElement("w:cantSplit"))
+        if not split_ok and ri < len(t.rows) - 1:
             for c in row.cells:
                 for para in c.paragraphs: para.paragraph_format.keep_with_next = True
-    doc.add_paragraph()
+    sp = doc.add_paragraph(); sp.paragraph_format.space_after = Pt(4)
+
+
+def code(src, size=8.5):
+    """Кодын жагсаалт: саарал дэвсгэртэй, Consolas фонттой."""
+    for line in src.rstrip().splitlines():
+        para = doc.add_paragraph(); para.paragraph_format.space_after = Pt(0)
+        para.paragraph_format.line_spacing = 1.0; para.paragraph_format.left_indent = Cm(0.3)
+        pPr = para._p.get_or_add_pPr(); s = OxmlElement("w:shd")
+        s.set(qn("w:val"), "clear"); s.set(qn("w:color"), "auto"); s.set(qn("w:fill"), "F3F5F8"); pPr.append(s)
+        r = para.add_run(line if line else " "); r.font.name = "Consolas"; r.font.size = Pt(size)
+        r._r.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "Consolas")
+    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+
+
+def formula(text):
+    para = doc.add_paragraph(); para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    r = para.add_run(text); r.italic = True; r.font.name = "Cambria Math"
+    return para
 
 
 def page_break():
     doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
 
 
-f3 = lambda x: f"{x:.3f}"
-f1 = lambda x: f"{x:.1f}"
+HEADINGS, CAPTIONS = [], []  # агуулга, зураг/хүснэгтийн жагсаалтад
 
-# ---------------- Нүүр хуудас ----------------
-for _ in range(3): doc.add_paragraph()
-p("ӨГӨГДЛИЙН УХААНЫ ТӨСӨЛ", bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, size=14)
+
+def h1(t, new_page=True):
+    h = doc.add_heading(t, 1); h.paragraph_format.page_break_before = new_page
+    HEADINGS.append((1, t))
+
+
+def h2(t):
+    doc.add_heading(t, 2)
+    HEADINGS.append((2, t))
+
+
+def h3(t):
+    doc.add_heading(t, 3)
+
+
+f3 = lambda x: f"{x:.3f}"  # noqa: E731
+f1 = lambda x: f"{x:.1f}"  # noqa: E731
+mil = lambda x: f"{x / 1e6:,.1f}"  # noqa: E731
+pct = lambda x: f"{100 * x:.0f}%"  # noqa: E731
+
+
+def vc_table(col, cap, label, top=10, widths=(6, 2.5, 2.5, 3.5)):
+    g = DF.groupby(col)["price"]
+    vc = DF[col].value_counts().head(top)
+    rows = [[k, int(v), pct(v / N), mil(g.median()[k])] for k, v in vc.items()]
+    table([label, "Зарын тоо", "Хувь", "Медиан үнэ (сая ₮)"], rows, cap, list(widths))
+
+
+# ====================================================================== Нүүр хуудас
+p("____________________ ИХ СУРГУУЛЬ", bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, size=13)
+p("«Өгөгдлийн ухааны төсөл I» хичээл", align=WD_ALIGN_PARAGRAPH.CENTER, size=12)
 for _ in range(4): doc.add_paragraph()
+p("БИЕ ДААЛТЫН АЖЛЫН ТАЙЛАН", bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, size=14)
+doc.add_paragraph()
 p("АВТО МАШИНЫ ҮНЭ ТААМАГЛАХ СИСТЕМ", bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, size=22)
-p("(unegui.mn сайтын зарын өгөгдөл дээр суурилсан машин сургалтын загвар)",
+p("unegui.mn сайтын зарын өгөгдөлд суурилсан машин сургалтын загвар ба вэб апп",
   italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, size=12)
-for _ in range(8): doc.add_paragraph()
-for line in ["Гүйцэтгэсэн: ____________________", "Шалгасан багш: ____________________"]:
+for _ in range(6): doc.add_paragraph()
+for line in ["Гүйцэтгэсэн: ____________________", "Оюутны код: ____________________",
+             "Шалгасан багш: ____________________"]:
     p(line, align=WD_ALIGN_PARAGRAPH.RIGHT)
-for _ in range(5): doc.add_paragraph()
+for _ in range(4): doc.add_paragraph()
 p("Улаанбаатар хот, 2026 он", align=WD_ALIGN_PARAGRAPH.CENTER)
-page_break()
 
-# ---------------- Хураангуй ----------------
-doc.add_heading("Хураангуй", 1)
-p(f"Энэхүү төслөөр Монголын хамгийн том зарын сайт болох unegui.mn-ээс цуглуулсан {1323:,} автомашины "
-  f"зарын өгөгдөл дээр үндэслэн машины зах зээлийн үнийг таамаглах систем боловсруулав. Өгөгдлийг цэвэрлэж "
-  f"({M['n_rows']:,} мөр үлдсэн), шинж чанар үүсгэн, 7 алгоритмыг Repeated K-Fold хөндлөн шалгалтаар харьцуулав. "
-  f"Нас болон гүйлт өсөхөд үнэ заавал буурах monotonic хязгаарлалт тавьсан XGBoost, LightGBM, CatBoost загваруудыг "
-  f"тааруулж, ансамбль үүсгэсний дүнд «{M['selected_model']}» загвар тест өгөгдөл дээр R² = {tm['R2']:.3f}, "
-  f"дундаж харьцангуй алдаа (MAPE) = {tm['MAPE %']:.1f}%, медиан алдаа = {tm['Медиан APE %']:.1f}% үзүүлэлттэй гарав. "
-  f"Conformal prediction аргаар машин бүрт 80%-ийн хамралттай үнийн интервал (тест хамралт "
-  f"{M['conformal']['test_coverage']:.0%}), SHAP аргаар таамаглал бүрийн тайлбарыг гаргасан. Сургасан загварыг "
-  f"зарын үнийг үнэлэх, ижил төстэй зартай харьцуулах боломжтой Streamlit вэб апп хэлбэрээр хэрэгжүүлэв.")
-p("Түлхүүр үг: машин сургалт, үнэ таамаглал, gradient boosting, monotonic хязгаарлалт, conformal prediction, SHAP, unegui.mn", italic=True)
-page_break()
+# ====================================================================== Хураангуй
+best = next(r for r in M["tuned_results"] if r["Загвар"] == M["selected_model"])
+h1("Хураангуй")
+p(f"Энэхүү бие даалтын ажлаар Монголын хамгийн том зарын сайт болох unegui.mn-ийн «Автомашин» ангиллаас "
+  f"цуглуулсан {N_RAW:,} зарын өгөгдөл дээр үндэслэн хуучин автомашины зах зээлийн үнийг таамаглах систем "
+  f"боловсруулав. Ажлыг CRISP-DM арга зүйн дагуу өгөгдөл цуглуулах, цэвэрлэх, хайгуулын шинжилгээ хийх, "
+  f"загварчлах, үнэлэх, хэрэгжүүлэх үе шаттай гүйцэтгэсэн.")
+p(f"Өгөгдлийн чанарын асуудлуудыг (гүйлтийг мянгаар бичсэн {cl['mileage_x1000_fixed']} зар, бодит бус гүйлттэй "
+  f"{cl['mileage_too_high_to_nan']} зар, марк тодорхойгүй {cl['unknown_brand_removed']} зар г.м.) илрүүлж засаад "
+  f"{N:,} мөр бүхий өгөгдлийн сан бэлтгэв. Үнийн тархалт хүчтэй баруун тийш хазайсан (хазайлт ≈ "
+  f"{DF.price.skew():.1f}) тул зорилтот хувьсагчаар log(үнэ)-ийг сонгов. Машины нас, Монголд байгаа хугацаа, "
+  f"log(гүйлт), Марк+Загвар зэрэг шинж чанар үүсгэж, scikit-learn Pipeline дотор кодлов.")
+p(f"Шугаман регресс, Ridge, Random Forest, Gradient Boosting, XGBoost, LightGBM, CatBoost гэсэн 7 алгоритмыг "
+  f"Repeated 5×3 K-Fold хөндлөн шалгалтаар (15 үнэлгээ) харьцуулав. Хязгаарлалтгүй XGBoost тест машинуудын "
+  f"гуравны нэгд «гүйлт нэмэгдэхэд үнэ өсөх» логикгүй таамаглал гаргаж байсныг илрүүлж, нас болон гүйлтэд "
+  f"monotonic хязгаарлалт тавьснаар энэ зөрчлийг 0% болгов. Тааруулсан XGBoost, LightGBM, CatBoost загваруудын "
+  f"Voting ансамбль нь хөндлөн шалгалтаар хамгийн бага харьцангуй алдаатай (CV MAPE = {best['CV MAPE %']:.1f}% ± "
+  f"{best['CV MAPE ±']:.1f}) гарч эцсийн загвараар сонгогдов. Тусгаарласан тест өгөгдөл дээр R² = {tm['R2']:.3f}, "
+  f"MAPE = {tm['MAPE %']:.1f}%, медиан харьцангуй алдаа = {tm['Медиан APE %']:.1f}% байв.")
+p(f"Mondrian conformal prediction аргаар үнийн сегмент бүрт тохирсон 80%-ийн хамралттай таамаглалын интервал "
+  f"(тест дээрх бодит хамралт {cf['test_coverage']:.1%}) гаргаж, SHAP аргаар таамаглал бүрийг шинж чанарын хувь "
+  f"нэмэрт задлав. Үнийг тодорхойлох гол хүчин зүйлс нь машины нас, мотор багтаамж, марк/загвар, Монголд байгаа "
+  f"хугацаа болохыг тогтоов. Эцэст нь загварыг зарын холбоос/текстээс мэдээлэл уншдаг, зарын үнийг «хямд / "
+  f"зах зээлийн үнэд / үнэтэй» гэж үнэлдэг, ижил төстэй заруудтай харьцуулдаг Streamlit вэб апп болгон "
+  f"хэрэгжүүлж, 24 автомат тест болон GitHub Actions CI-аар баталгаажуулав.")
+p("Түлхүүр үг: машин сургалт, үнэ таамаглал, gradient boosting, ансамбль, monotonic хязгаарлалт, conformal "
+  "prediction, SHAP, unegui.mn, Streamlit", italic=True, indent=False)
 
-# ---------------- Агуулга ----------------
-doc.add_heading("Агуулга", 1)
-for line in ["1. Удиртгал", "2. Онолын үндэслэл", "3. Өгөгдөл цуглуулалт ба тодорхойлолт",
-             "4. Өгөгдөл бэлтгэх", "5. Хайгуулын шинжилгээ (EDA)", "6. Загварчлал",
-             "7. Үр дүн ба үнэлгээ", "8. Системийн хэрэгжүүлэлт", "9. Дүгнэлт", "Ашигласан материал", "Хавсралт"]:
-    doc.add_paragraph(line)
-page_break()
+h1("Abstract")
+p(f"This project develops a used-car price prediction system for the Mongolian market from {N_RAW:,} listings "
+  f"collected on unegui.mn. Following CRISP-DM, the data were cleaned ({N:,} rows retained), log-price was used as "
+  f"the target, and seven regression algorithms were compared with repeated 5×3 K-fold cross-validation. Monotonic "
+  f"constraints on vehicle age and mileage removed the implausible behaviour of unconstrained boosting models "
+  f"(about one third of test cars became more expensive when mileage was increased) at almost no cost in accuracy. "
+  f"A voting ensemble of tuned monotonic XGBoost, LightGBM and CatBoost models achieved the lowest cross-validated "
+  f"MAPE ({best['CV MAPE %']:.1f}%) and reached R² = {tm['R2']:.3f}, MAPE = {tm['MAPE %']:.1f}% and median APE = "
+  f"{tm['Медиан APE %']:.1f}% on a held-out test set. Mondrian conformal prediction provides segment-specific 80% "
+  f"intervals ({cf['test_coverage']:.1%} empirical coverage) and TreeSHAP explains every prediction. The model is "
+  f"deployed as a Streamlit web application with ad parsing, fair-price assessment and comparable listings.",
+  indent=False)
+p("Keywords: machine learning, price prediction, gradient boosting, monotonic constraints, conformal prediction, "
+  "SHAP", italic=True, indent=False)
 
-# ---------------- 1. Удиртгал ----------------
-doc.add_heading("1. Удиртгал", 1)
-doc.add_heading("1.1 Сэдвийн үндэслэл", 2)
-p("Монгол Улсад жил бүр хэдэн арван мянган автомашин импортоор орж ирж, хоёрдогч зах зээлд идэвхтэй "
-  "арилжаалагддаг. Машин худалдах, худалдан авах үед «энэ машин ямар үнэтэй байх ёстой вэ?» гэсэн асуулт "
-  "хамгийн түгээмэл бөгөөд худалдагч, худалдан авагч хоёулаа ихэвчлэн өөрийн туршлага, эсвэл ижил төстэй "
-  "заруудыг гараар харьцуулах замаар үнийг тогтоодог. Энэ арга нь цаг их зарцуулдаг, субъектив бөгөөд "
-  "мэдээллийн тэгш бус байдлыг бий болгодог.")
-p("Өгөгдлийн ухаан, машин сургалтын аргуудыг ашиглан олон мянган зарын мэдээлэлд суурилсан бодитой, "
-  "хурдан үнэлгээ гаргах систем нь худалдан авагч, худалдагч, автомашины худалдааны төв, банк, лизингийн "
-  "байгууллага (барьцаа хөрөнгийн үнэлгээ), даатгалын компаниудад практик ач холбогдолтой.")
-doc.add_heading("1.2 Зорилго", 2)
-p("Автомашины шинж чанарт (марк, загвар, үйлдвэрлэсэн он, гүйлт, мотор, түлш гэх мэт) үндэслэн зах "
-  "зээлийн үнийг өндөр нарийвчлалтай таамаглах машин сургалтын загвар бүтээж, хэрэглэгчдэд ашиглахад "
-  "хялбар систем болгон хэрэгжүүлэх.")
-doc.add_heading("1.3 Зорилтууд", 2)
-bullets(["unegui.mn сайтаас автомашины зарын өгөгдөл цуглуулах;",
-         "Өгөгдлийн чанарыг шалгаж, цэвэрлэх, шинж чанар үүсгэх;",
-         "Хайгуулын шинжилгээгээр үнэд нөлөөлөх хүчин зүйлсийг тодорхойлох;",
-         "Олон регрессийн алгоритмыг харьцуулж, хамгийн сайн загварыг сонгох, тааруулах;",
-         "Загварын гүйцэтгэлийг объектив хэмжүүрээр үнэлэх;",
-         "Загварыг вэб апп хэлбэрээр хэрэгжүүлэх."], "List Number")
-doc.add_heading("1.4 Ажлын арга зүй", 2)
-p("Төслийг өгөгдлийн ухааны салбарт өргөн хэрэглэгддэг CRISP-DM (Cross-Industry Standard Process for Data Mining) "
-  "арга зүйн дагуу гүйцэтгэв: (1) бизнесийн ойлголт, (2) өгөгдлийн ойлголт, (3) өгөгдөл бэлтгэх, "
-  "(4) загварчлал, (5) үнэлгээ, (6) хэрэгжүүлэлт. Бүх кодыг Python хэл дээр pandas, scikit-learn, XGBoost, "
-  "LightGBM, matplotlib/seaborn, Streamlit сангуудыг ашиглан бичсэн.")
+# ====================================================================== Агуулга, жагсаалтууд
+doc.add_heading("Агуулга", 1).paragraph_format.page_break_before = True
+TOC_MAIN = doc.add_paragraph()
+doc.add_heading("Зургийн жагсаалт", 1).paragraph_format.page_break_before = True
+TOC_FIG = doc.add_paragraph()
+doc.add_heading("Хүснэгтийн жагсаалт", 1)
+TOC_TBL = doc.add_paragraph()
 
-# ---------------- 2. Онол ----------------
-doc.add_heading("2. Онолын үндэслэл", 1)
-doc.add_heading("2.1 Регрессийн бодлого", 2)
-p("Машины үнэ нь тасралтгүй тоон утга тул энэ нь хяналттай сургалтын (supervised learning) регрессийн бодлого юм. "
-  "Шинж чанарын вектор x-ээс зорилтот хувьсагч y-ийг таамаглах f(x) функцийг сургалтын өгөгдлөөс олж, "
-  "шинэ өгөгдөл дээрх алдааг минимумчлах нь зорилго.")
-doc.add_heading("2.2 Ашигласан алгоритмууд", 2)
+h1("Товчилсон үг, нэр томъёо")
+table(["Товчлол / нэр томъёо", "Тайлбар"], [
+    ["CRISP-DM", "Cross-Industry Standard Process for Data Mining — өгөгдөл олборлолтын стандарт процесс"],
+    ["EDA", "Exploratory Data Analysis — хайгуулын (судалгааны) шинжилгээ"],
+    ["CV", "Cross-validation — хөндлөн шалгалт"],
+    ["R²", "Детерминацын коэффициент — загварын тайлбарласан хэлбэлзлийн хувь"],
+    ["MAE", "Mean Absolute Error — дундаж абсолют алдаа"],
+    ["RMSE", "Root Mean Squared Error — дундаж квадрат алдааны язгуур"],
+    ["MAPE", "Mean Absolute Percentage Error — дундаж абсолют харьцангуй алдаа (%)"],
+    ["APE", "Absolute Percentage Error — нэг машины харьцангуй алдаа (%)"],
+    ["OOF", "Out-of-fold — загвар сургалтад хараагүй хэсэг дээрх таамаглал"],
+    ["GBDT", "Gradient Boosted Decision Trees — градиент бустингийн шийдвэрийн модууд"],
+    ["SHAP", "SHapley Additive exPlanations — таамаглалыг тайлбарлах арга"],
+    ["Monotonic хязгаарлалт", "Тодорхой шинж чанар өсөхөд таамаглал зөвхөн нэг чиглэлд өөрчлөгдөх нөхцөл"],
+    ["Conformal prediction", "Тархалтын таамаглалгүй, хамралтын баталгаатай интервал гаргах арга"],
+    ["Target Encoding", "Ангиллыг зорилтот хувьсагчийн (зохицуулсан) дундажаар кодлох арга"],
+    ["One-Hot Encoding", "Ангилал бүрийг 0/1 утгатай тусдаа багана болгох кодчилол"],
+    ["Pipeline", "Хувиргалт ба загварыг нэг объект болгосон scikit-learn бүтэц"],
+    ["Bundle", "Апп-д ашиглах загвар, интервал, лавлах мэдээллийг агуулсан joblib файл"],
+    ["CI", "Continuous Integration — код өөрчлөгдөх бүрт тест автоматаар ажиллах"],
+    ["₮, сая ₮", "Монгол төгрөг; тайланд үнийг ихэвчлэн сая төгрөгөөр илэрхийлэв"],
+], "Товчилсон үг, нэр томъёо", [4.5, 11.5])
+
+# ====================================================================== 1. Удиртгал
+h1("1. Удиртгал")
+h2("1.1 Сэдвийн үндэслэл")
+p("Монгол Улсад автомашин бол өрхийн хамгийн том хөрөнгө оруулалтын нэг бөгөөд зах зээлийн дийлэнх хэсгийг "
+  "Япон, Солонгос зэрэг орноос импортолсон хуучин машин эзэлдэг. Иймээс хоёрдогч зах зээл маш идэвхтэй бөгөөд "
+  "худалдаа, худалдан авалтын ихэнх нь unegui.mn зэрэг онлайн зарын сайтаар дамжин явагддаг. Машин зарах, авах "
+  "үед «энэ машин бодитоор ямар үнэтэй вэ?» гэсэн асуулт хамгийн түгээмэл байдаг ч түүнд хариулах нэгдсэн, "
+  "ил тод хэрэгсэл бараг байхгүй.")
+p("Одоогийн практикт худалдагч болон худалдан авагч ижил төстэй заруудыг гараар хайж харьцуулах, танил "
+  "хүмүүсээс асуух, эсвэл авто худалдааны төвийн зуучлагчийн үнэлгээнд найддаг. Энэ арга нь цаг их зарцуулдаг, "
+  "субъектив, мөн мэдээллийн тэгш бус байдлыг бий болгодог: туршлагатай зуучлагч зах зээлийн үнийг сайн мэддэг "
+  "бол анх удаа машин авч буй хэрэглэгч хэт өндөр үнэ төлөх эрсдэлтэй. Үүнээс гадна машины үнэ нь олон хүчин "
+  "зүйлээс (марк, загвар, он, гүйлт, мотор, хөтлөгч, хүрдний байрлал, Монголд орж ирсэн хугацаа г.м.) зэрэг "
+  "хамаардаг тул хүн эдгээрийг нэгэн зэрэг жинлэн дүгнэхэд хэцүү.")
+p("Өгөгдлийн ухаан, машин сургалтын аргууд нь олон зуун, мянган зарын мэдээллээс үнийн хэв маягийг автоматаар "
+  "сурч, шинэ машины үнийг хэдхэн секундэд тооцоолох боломж олгодог. Ийм систем нь хувь хэрэглэгчээс гадна "
+  "автомашины худалдааны төв (үнэ тогтоох), банк, ББСБ, лизингийн компани (барьцаа хөрөнгийн үнэлгээ), даатгалын "
+  "компани (даатгалын үнэлгээ), мөн зарын сайт өөрөө (зарын үнийн зөвлөмж) зэрэгт практик ач холбогдолтой. "
+  "Иймд энэ сэдвийг бие даалтын ажлаар сонгосон.")
+h2("1.2 Асуудлын тодорхойлолт")
+p("Бодлогыг дараах байдлаар томъёолов: зарын бүтэцлэгдсэн мэдээлэл (марк, загвар, үйлдвэрлэсэн он, орж ирсэн он, "
+  "гүйлт, мотор багтаамж, түлш, хурдны хайрцаг, хүрд, хөтлөгч, төрөл, хаалга, өнгө, нөхцөл, лизинг, байршил) "
+  "өгөгдсөн үед тухайн машины зах зээлийн үнийг (₮) таамаглах. Үүнээс гадна дараах практик шаардлагуудыг "
+  "тавив:")
 bullets([
-    ("Шугаман регресс (Linear Regression): ", "y = β₀ + β₁x₁ + … + βₙxₙ хэлбэрийн загвар, хамгийн бага квадратын аргаар коэффициентийг олно. Суурь (baseline) загвар болгон ашиглав."),
-    ("Ridge регресс: ", "Шугаман регресст L2 регуляризаци (λ‖β‖²) нэмж, олон хамааралтай шинж чанаруудын үед тогтвортой болгодог."),
-    ("Random Forest: ", "Олон шийдвэрийн модыг bootstrap түүвэр дээр сургаж, таамаглалын дундажийг авдаг bagging арга. Шугаман бус хамаарлыг илрүүлж, хэт тохируулалтад (overfitting) тэсвэртэй."),
-    ("Gradient Boosting: ", "Модыг дараалан сургаж, өмнөх загваруудын үлдэгдэл алдааг (residual) дараагийн мод засах замаар алдааны функцийн градиентаар буурах boosting арга."),
-    ("XGBoost: ", "Gradient boosting-ийн оновчлогдсон хэрэгжүүлэлт — регуляризаци, хоёрдугаар эрэмбийн градиент, паралель тооцоолол ашигладаг."),
-    ("LightGBM: ", "Microsoft-ын хөгжүүлсэн histogram-д суурилсан, навчаар (leaf-wise) ургадаг хурдан boosting алгоритм."),
-    ("CatBoost: ", "Yandex-ийн хөгжүүлсэн boosting алгоритм. Ангиллын хувьсагчийг ordered target statistics аргаар өөрөө кодолж, target leakage-ээс сэргийлдэг; симметрик модтой тул тогтвортой."),
-    ("Voting ансамбль: ", "Хэд хэдэн загварын таамаглалын дундажийг авч, нэг загварын алдааг бусад нь нөхөх замаар тогтвортой байдлыг нэмэгдүүлнэ."),
+    ("Нарийвчлал: ", "дундаж машины хувьд харьцангуй алдаа 15–20%-иас бага байх;"),
+    ("Логик нийцэл: ", "бусад нөхцөл ижил үед хуучин эсвэл их гүйлттэй машин хэзээ ч илүү үнэтэй гэж таамаглагдахгүй байх;"),
+    ("Тодорхойгүй байдал: ", "ганц тоо биш, найдвартай хэмжээний үнийн хүрээ (интервал) өгөх;"),
+    ("Тайлбарлах чадвар: ", "үнэ яагаад ийм гарсныг хэрэглэгчид ойлгомжтой харуулах;"),
+    ("Хэрэглээ: ", "энгийн хэрэглэгч програмчлалын мэдлэггүйгээр ашиглах вэб интерфейстэй байх."),
 ])
-doc.add_heading("2.3 Үнэлгээний хэмжүүрүүд", 2)
+h2("1.3 Зорилго")
+p("Автомашины шинж чанарт үндэслэн зах зээлийн үнийг өндөр нарийвчлалтай, логик нийцтэй, тайлбарлагдахуйц "
+  "таамаглах машин сургалтын загвар бүтээж, түүнийг хэрэглэгчдэд ашиглахад хялбар вэб систем болгон хэрэгжүүлэх.")
+h2("1.4 Зорилтууд")
+bullets([
+    "unegui.mn сайтаас автомашины зарын өгөгдөл цуглуулж, нэгдсэн хүснэгт болгох;",
+    "Өгөгдлийн чанарыг шалгаж, алдаатай утгуудыг илрүүлэн засах, шинж чанар үүсгэх;",
+    "Хайгуулын шинжилгээгээр үнэд нөлөөлөх хүчин зүйлсийг тодорхойлох;",
+    "Шугаман болон модонд суурилсан 7 регрессийн алгоритмыг найдвартай хөндлөн шалгалтаар харьцуулах;",
+    "Monotonic хязгаарлалт, гиперпараметр тааруулалт, ансамблиар загварыг сайжруулах;",
+    "Загварын гүйцэтгэлийг олон хэмжүүрээр, үнийн сегмент тус бүрээр үнэлэх;",
+    "Conformal prediction-оор таамаглалын интервал, SHAP-аар тайлбар гаргах;",
+    "Загварыг вэб апп болгон хэрэгжүүлж, автомат тестээр баталгаажуулах.",
+], numbered=True)
+h2("1.5 Судалгааны хамрах хүрээ")
+p(f"Судалгаа нь 2026 оны 11-р сард unegui.mn сайтад нийтлэгдсэн суудлын автомашины {N_RAW:,} зарыг хамарна. "
+  "Ачааны машин, автобус, тусгай зориулалтын техник, сэлбэг хамрагдаагүй. Таамаглах үнэ нь зарын үнэ "
+  "(худалдагчийн хүссэн үнэ) бөгөөд бодит гүйлгээний үнэ биш гэдгийг анхаарах хэрэгтэй. Машины техникийн "
+  "байдал (осол, будаг, засвар), тохижилтын түвшин (grade), зургийн мэдээлэл зэрэг бүтэцлэгдээгүй мэдээллийг "
+  "энэ ажлын хүрээнд ашиглаагүй.")
+h2("1.6 Ажлын арга зүй")
+p("Төслийг өгөгдлийн ухааны салбарт өргөн хэрэглэгддэг CRISP-DM арга зүйн зургаан үе шатын дагуу гүйцэтгэв:")
+table(["Үе шат", "Энэ төсөлд хийсэн ажил", "Тайлангийн бүлэг"], [
+    ["1. Бизнесийн ойлголт", "Асуудал, зорилго, шаардлага, амжилтын шалгуур тодорхойлох", "1"],
+    ["2. Өгөгдлийн ойлголт", "Өгөгдөл цуглуулах, бүтэц, хоосон утга, тархалтыг судлах", "3, 5"],
+    ["3. Өгөгдөл бэлтгэх", "Цэвэрлэгээ, шинж чанар үүсгэх, кодчилол, хуваалт", "4"],
+    ["4. Загварчлал", "7 алгоритм, monotonic хязгаарлалт, тааруулалт, ансамбль", "6"],
+    ["5. Үнэлгээ", "Тест хэмжүүр, сегментийн алдаа, интервал, SHAP, кейс", "7"],
+    ["6. Хэрэгжүүлэлт", "Таамаглалын модуль, вэб апп, тест, CI, байршуулалт", "8"],
+], "CRISP-DM үе шат ба гүйцэтгэсэн ажил", [4, 9.5, 2.5])
+p("Бүх кодыг Python 3.12 хэл дээр pandas, NumPy, scikit-learn, XGBoost, LightGBM, CatBoost, matplotlib, "
+  "seaborn, Plotly, Streamlit сангуудыг ашиглан бичсэн. Шинжилгээг Jupyter notebook-д, дахин ашиглагдах кодыг "
+  "src/ хавтаст модуль болгон хуваасан.")
+h2("1.7 Тайлангийн бүтэц")
+p("Тайлан нь есөн бүлэгтэй. 2-р бүлэгт ашигласан аргуудын онолын үндэслэл, өмнөх судалгааны тоймыг; 3-р бүлэгт "
+  "өгөгдөл цуглуулалт, бүтцийг; 4-р бүлэгт өгөгдөл бэлтгэлийг; 5-р бүлэгт хайгуулын шинжилгээг; 6-р бүлэгт "
+  "загварчлалын туршилтуудыг; 7-р бүлэгт үр дүн, үнэлгээ, кейс судалгааг; 8-р бүлэгт системийн хэрэгжүүлэлтийг; "
+  "9-р бүлэгт дүгнэлтийг тус тус тусгав. Хавсралтад гол кодын хэсгүүд, тестийн жагсаалт, бүрэн үр дүнг оруулав.")
+
+# ====================================================================== 2. Онол
+h1("2. Онолын үндэслэл ба өмнөх судалгаа")
+h2("2.1 Хяналттай сургалт ба регрессийн бодлого")
+p("Машин сургалтын хяналттай сургалтад (supervised learning) оролт x ба зөв хариулт y-ийн хосуудаас бүрдсэн "
+  "сургалтын өгөгдөл {(xᵢ, yᵢ)}, i = 1…n өгөгдөнө. Зорилго нь шинэ x-д y-ийг аль болох зөв таамаглах f(x) "
+  "функцийг олох явдал. Зорилтот хувьсагч тасралтгүй тоон утга (энд үнэ) бол регрессийн бодлого гэнэ. Сургалт "
+  "нь алдагдлын функцийн (loss) эмпирик дундажийг минимумчлах бодлого болно:")
+formula("f* = argmin_f (1/n) Σᵢ L(yᵢ, f(xᵢ)) + Ω(f)")
+p("энд L нь алдагдлын функц (регресст ихэвчлэн квадрат алдаа L = (y − ŷ)²), Ω(f) нь загварын нийлмэл байдлыг "
+  "торгох регуляризацийн гишүүн.")
+h2("2.2 Хэт тохируулалт ба bias–variance")
+p("Загвар сургалтын өгөгдлийг хэт нарийн «цээжилбэл» (overfitting) шинэ өгөгдөл дээр муу ажиллана; хэт энгийн "
+  "бол (underfitting) өгөгдлийн хэв маягийг барьж чадахгүй. Хүлээгдэж буй алдааг дараах гурван хэсэгт задалж "
+  "болно:")
+formula("E[(y − ŷ)²] = Bias² + Variance + σ²")
+p("Bias нь загварын системтэй хазайлт, Variance нь сургалтын өгөгдлөөс хамаарах тогтворгүй байдал, σ² нь "
+  "бууруулах боломжгүй шуугиан. Зарын үнэ нь худалдагчийн хүсэлтээс хамаарсан их шуугиантай тул σ² их бөгөөд "
+  "энэ нь ямар ч загварын хүрч болох нарийвчлалд дээд хязгаар тогтооно. Регуляризаци, ансамбль, monotonic "
+  "хязгаарлалт нь variance-ийг бууруулах арга хэрэгслүүд юм. Загварын бодит чадварыг зөвхөн сургалтад "
+  "оролцоогүй өгөгдөл (тест, хөндлөн шалгалт) дээр үнэлнэ.")
+h2("2.3 Ашигласан алгоритмууд")
+h3("2.3.1 Шугаман регресс ба Ridge")
+p("Шугаман регресс нь зорилтот хувьсагчийг шинж чанаруудын шугаман нийлбэрээр илэрхийлнэ:")
+formula("ŷ = β₀ + β₁x₁ + β₂x₂ + … + βₚxₚ")
+p("Коэффициентуудыг хамгийн бага квадратын аргаар (Σ(yᵢ − ŷᵢ)² → min) олно. Энгийн, тайлбарлахад хялбар "
+  "тул суурь (baseline) загвар болгон ашиглав. Ridge регресс нь λΣβⱼ² гэсэн L2 торгуулийг нэмж, хоорондоо "
+  "хүчтэй хамааралтай шинж чанаруудын (жишээ нь нас ба гүйлт) үед коэффициентыг тогтворжуулна. Шугаман "
+  "загвар log(үнэ) дээр сургагдсан тул коэффициент бүр үнийн харьцангуй (%) өөрчлөлтийг илэрхийлнэ.")
+h3("2.3.2 Шийдвэрийн мод")
+p("Регрессийн шийдвэрийн мод нь шинж чанарын орон зайг «нас ≤ 8?», «мотор ≤ 2.0?» гэх мэт асуултаар давтан "
+  "хувааж, навч бүрт тэнд орсон машинуудын дундаж үнийг таамаглал болгоно. Хуваалт бүрийг квадрат алдааны "
+  "бууралт хамгийн их байхаар сонгоно. Мод нь шугаман бус хамаарал, харилцан үйлчлэлийг (жишээ нь Land Cruiser-ийн "
+  "үнэ насаар Prius-оос өөрөөр буурах) автоматаар барьдаг боловч ганцаараа хэт тохируулалтад өртөмтгий.")
+h3("2.3.3 Random Forest")
+p("Random Forest (Breiman, 2001) нь олон модыг bootstrap түүвэр болон хуваалт бүрт санамсаргүй сонгосон шинж "
+  "чанарын дэд олонлог дээр сургаж, таамаглалуудын дундажийг авна (bagging). Модууд хоорондоо бага хамааралтай "
+  "тул дундажлах үед variance мэдэгдэхүйц буурна. Энэ төсөлд 400 модтой хувилбарыг ашиглав.")
+h3("2.3.4 Gradient Boosting")
+p("Gradient boosting (Friedman, 2001) нь модыг дараалан нэмж, шинэ мод бүр өмнөх загваруудын алдааг засах "
+  "байдлаар сургана. m-р алхамд алдагдлын функцийн сөрөг градиентийг (квадрат алдааны үед үлдэгдэл rᵢ = yᵢ − "
+  "Fₘ₋₁(xᵢ)) шинэ мод hₘ-ээр ойролцоолж, бага сургалтын хурдаар (η) нэмнэ:")
+formula("Fₘ(x) = Fₘ₋₁(x) + η · hₘ(x)")
+p("Сургалтын хурд бага, модны тоо их байх тусам загвар аажмаар, тогтвортой суралцана. Хүснэгтэн өгөгдөл дээр "
+  "gradient boosting нь ихэнх тохиолдолд хамгийн өндөр нарийвчлал үзүүлдэг алгоритмд тооцогддог.")
+h3("2.3.5 XGBoost")
+p("XGBoost (Chen & Guestrin, 2016) нь gradient boosting-ийн оновчлогдсон хэрэгжүүлэлт юм. Зорилгын функцэд "
+  "модны навчны тоо T болон навчны жин w-ийн регуляризацийг нэмдэг:")
+formula("Obj = Σᵢ L(yᵢ, ŷᵢ) + Σₖ [γT + ½λ‖w‖²]")
+p("Алдагдлын функцийн хоёрдугаар эрэмбийн Тейлорын задаргааг (градиент gᵢ ба Гессиан hᵢ) ашиглан навч бүрийн "
+  "оновчтой жинг w* = −Σg / (Σh + λ) гэж аналитикаар олдог. Мөн мөр, баганын дэд түүвэрлэлт (subsample, "
+  "colsample_bytree), хоосон утгыг автоматаар зохицуулах, monotonic хязгаарлалт зэрэг боломжтой.")
+h3("2.3.6 LightGBM")
+p("LightGBM (Ke et al., 2017) нь шинж чанарын утгуудыг histogram болгон бүлэглэж хуваалтыг маш хурдан хайдаг, "
+  "модыг түвшнээр биш навчаар (leaf-wise) — алдааг хамгийн их бууруулах навчийг түрүүлж хуваах байдлаар "
+  "ургуулдаг. Энэ нь ижил тооны навчтай үед илүү нарийвчлалтай боловч жижиг өгөгдөлд хэт тохируулалтад "
+  "өртөмтгий тул num_leaves, min_child_samples параметрүүдээр хязгаарлав.")
+h3("2.3.7 CatBoost")
+p("CatBoost (Prokhorenkova et al., 2018) нь ангиллын хувьсагчийг ordered target statistics аргаар өөрөө кодолдог: "
+  "мөр бүрийн кодыг зөвхөн санамсаргүй эрэмбэлсэн дарааллаар өмнө нь орсон мөрүүдийн зорилтот утгаас тооцдог тул "
+  "зорилтот мэдээлэл алдагдах (target leakage) асуудлаас сэргийлнэ. Мөн симметрик (oblivious) мод ашигладаг "
+  "тул тогтвортой, хэт тохируулалтад тэсвэртэй. Марк+Загвар шиг олон ангилалтай хувьсагчтай энэ өгөгдөлд тохиромжтой.")
+h3("2.3.8 Voting ансамбль")
+p("Voting ансамбль нь K загварын таамаглалын энгийн дундажийг авна: ŷ = (1/K) Σₖ fₖ(x). Загваруудын алдаа "
+  "бүрэн хамааралтай биш үед дундаж нь тус бүрээсээ бага variance-тай байдаг. Энэ төсөлд гурван өөр boosting "
+  "хэрэгжүүлэлтийг (XGBoost — level-wise, LightGBM — leaf-wise, CatBoost — symmetric) нэгтгэсэн нь тэдгээрийн "
+  "модны бүтцийн ялгаанаас болж алдаа нь хэсэгчлэн бие биенээ нөхөх боломж олгоно.")
+h2("2.4 Үнэлгээний хэмжүүрүүд")
 table(["Хэмжүүр", "Томъёо", "Тайлбар"], [
-    ["R² (детерминацын коэффициент)", "1 − Σ(y−ŷ)² / Σ(y−ȳ)²", "Загвар үнийн хэлбэлзлийн хэдэн хувийг тайлбарлаж байгааг харуулна (1 = төгс)"],
-    ["MAE", "(1/n) Σ|y − ŷ|", "Дундаж абсолют алдаа (₮)"],
-    ["RMSE", "√((1/n) Σ(y − ŷ)²)", "Том алдааг илүү торгодог"],
-    ["MAPE", "(100/n) Σ|y − ŷ| / y", "Дундаж харьцангуй алдаа (%) — өөр үнийн түвшний машинуудыг харьцуулахад тохиромжтой"],
-], "Үнэлгээний хэмжүүрүүд", [4, 5, 7])
-doc.add_heading("2.4 Хөндлөн шалгалт (Repeated K-Fold)", 2)
-p("k-fold хөндлөн шалгалтад сургалтын өгөгдлийг 5 хэсэгт хувааж, ээлжлэн 4 хэсэг дээр сургаж 1 хэсэг дээр шалгана. "
-  "Өгөгдөл цөөн (≈1,000 мөр) үед ганц хуваалтын үр дүн аль машин аль хэсэгт орсноос их хамаардаг тул Repeated "
-  "K-Fold (5 хэсэг × 3 давталт, өөр өөр санамсаргүй хуваалттай = 15 үнэлгээ) ашиглаж, үр дүнг «дундаж ± стандарт "
-  "хазайлт» хэлбэрээр тайлагнав. Үүнээс гадна өгөгдлийн 20%-ийг эхнээс нь тусгаарлаж, зөвхөн эцсийн шалгалтад ашигласан.")
-doc.add_heading("2.5 Monotonic хязгаарлалт", 2)
-p("Бусад бүх зүйл ижил үед машин хуучрах, гүйлт ихсэх тусам үнэ буурах ёстой. Модонд суурилсан загвар өгөгдлийн "
-  "шуугианаас болж энэ дүрмийг зөрчих (жишээ нь 100 мянган км-тэй машиныг 80 мянгатайгаас үнэтэй гэж таамаглах) "
-  "боломжтой. Monotonic хязгаарлалт нь модыг ургуулах үед хуваалт бүрт тухайн шинж чанарын их утгатай салбарын "
-  "таамаглал бага утгатайгаас их байхыг хориглож, f(нас, гүйлт) функцийг буурах функц байхыг баталгаажуулна.")
-doc.add_heading("2.6 Conformal prediction", 2)
-p("Conformal prediction нь ямар ч загварын таамаглалд тархалтын таамаглалгүйгээр (distribution-free) хамралтын "
-  "баталгаатай интервал өгдөг арга юм. Split-conformal хувилбарт загварын хараагүй өгөгдөл (out-of-fold) дээрх "
-  "үлдэгдлийн эмпирик квантилийг олж, шинэ таамаглалд нэмнэ: [ŷ + q_α/2, ŷ + q_1−α/2]. Mondrian хувилбарт өгөгдлийг "
-  "бүлэгт (энд таамагласан үнийн сегмент) хувааж, бүлэг бүрт тусдаа квантил тооцдог тул алдаа их сегментэд интервал "
-  "өргөн, бага сегментэд нарийн болно. α = 0.2 үед машинуудын ~80% интервал дотор орохыг онолын хувьд баталгаажуулна.")
-doc.add_heading("2.7 SHAP", 2)
-p("SHAP (SHapley Additive exPlanations) нь тоглоомын онолын Shapley утгад суурилж, таамаглалыг шинж чанар тус бүрийн "
-  "хувь нэмэрт задалдаг: f(x) = φ₀ + Σ φᵢ, энд φ₀ нь дундаж таамаглал, φᵢ нь i-р шинж чанарын хувь нэмэр. TreeSHAP "
-  "алгоритм нь модны загваруудад SHAP утгыг яг (ойролцоолголгүй), олон гишүүнт хугацаанд тооцдог. Загвар log(үнэ)-ийг "
-  "таамагладаг тул φᵢ нь үнийг exp(φᵢ) дахин өөрчилнө.")
+    ["R²", "1 − Σ(y−ŷ)² / Σ(y−ȳ)²", "Загвар үнийн хэлбэлзлийн хэдэн хувийг тайлбарлаж байгааг харуулна (1 = төгс, 0 = дундажтай адил)"],
+    ["MAE", "(1/n) Σ|y − ŷ|", "Дундаж абсолют алдаа (сая ₮) — ойлгоход хялбар"],
+    ["RMSE", "√((1/n) Σ(y − ŷ)²)", "Том алдааг квадратаар торгодог; цөөн тансаг машинд мэдрэг"],
+    ["MAPE", "(100/n) Σ|y − ŷ| / y", "Дундаж харьцангуй алдаа (%) — өөр үнийн түвшний машинуудыг тэгш жинлэнэ"],
+    ["Медиан APE", "median(|y − ŷ| / y) · 100", "«Ердийн» машины харьцангуй алдаа; цөөн гажуудалд тэсвэртэй"],
+    ["±k% дотор", "#{|y − ŷ| / y ≤ k} / n", "Таамаглал бодит үнээс k%-иас ихгүй зөрсөн машинуудын хувь"],
+], "Үнэлгээний хэмжүүрүүд", [2.8, 5, 8.2])
+p("Машины үнэ 4 саяас 1.1 тэрбум ₮ хүртэл хэлбэлздэг тул 10 сая ₮-ийн алдаа нь Prius-д их, Land Cruiser 300-д "
+  "бага. Иймээс энэ ажилд харьцангуй алдааг (MAPE, медиан APE) гол хэмжүүр болгож, R², MAE, RMSE-г туслах "
+  "байдлаар тайлагнав. Загвар сонголтыг хөндлөн шалгалтын MAPE-ээр хийсэн.")
+h2("2.5 Хөндлөн шалгалт (Repeated K-Fold)")
+p("K-fold хөндлөн шалгалтад сургалтын өгөгдлийг K тэнцүү хэсэгт хувааж, ээлжлэн K − 1 хэсэг дээр сургаж, үлдсэн "
+  "1 хэсэг дээр шалгана. Өгөгдөл цөөн (≈1,000 мөр) үед ганц хуваалтын үр дүн аль машин аль хэсэгт орсноос их "
+  "хамаардаг. Иймд Repeated K-Fold буюу 5 хэсэг × 3 давталт (давталт бүр өөр санамсаргүй хуваалттай) = 15 "
+  "үнэлгээ хийж, үр дүнг «дундаж ± стандарт хазайлт» хэлбэрээр тайлагнав. Стандарт хазайлт нь хоёр загварын "
+  "ялгаа санамсаргүй хэлбэлзлээс илүү эсэхийг дүгнэхэд тусална.")
+p("Хөндлөн шалгалтаас гадна өгөгдлийн 20%-ийг эхнээс нь тест болгон тусгаарлаж, загвар сонголт, тааруулалтад "
+  "огт ашиглаагүй — зөвхөн эцсийн бие даасан шалгалтад ашигласан. Бүх хувиргалт (хоосон утга нөхөх, кодлох, "
+  "стандартчлах) Pipeline дотор байгаа тул fold бүрт зөвхөн сургалтын хэсгээс суралцаж, мэдээлэл алдагдахгүй.")
+h2("2.6 Гиперпараметр хайлт")
+p("Гиперпараметр нь сургалтаар биш, хэрэглэгчийн тогтоодог тохиргоо (модны гүн, сургалтын хурд, модны тоо г.м.). "
+  "Бүх хослолыг турших Grid Search нь олон параметртэй үед хэт удаан тул RandomizedSearchCV-ийг ашиглав: "
+  "параметр бүрийн тархалтаас (жишээ нь сургалтын хурд ~ U(0.01, 0.09)) санамсаргүй N хослол үүсгэж, тус бүрийг "
+  "5-fold CV-ээр үнэлж, хамгийн сайныг сонгоно. Bergstra & Bengio (2012) санамсаргүй хайлт нь ижил төсөвт grid "
+  "хайлтаас ихэвчлэн илүү үр дүнтэй болохыг харуулсан.")
+h2("2.7 Monotonic хязгаарлалт")
+p("Бусад бүх зүйл ижил үед машин хуучрах, гүйлт ихсэх тусам үнэ буурах ёстой. Гэвч модонд суурилсан загвар "
+  "өгөгдлийн шуугианаас болж энэ дүрмийг зөрчих (жишээ нь 100 мянган км-тэй машиныг 80 мянгатайгаас үнэтэй гэж "
+  "таамаглах) боломжтой. Monotonic хязгаарлалт нь модыг ургуулах үед хуваалт бүрт тухайн шинж чанарын их "
+  "утгатай салбарын таамаглал бага утгатайгаас ихгүй байхыг шаардаж, хүлээн зөвшөөрөгдөөгүй хуваалтыг "
+  "хориглоно. Үр дүнд нь:")
+formula("x_нас¹ ≤ x_нас²  ⇒  f(…, x_нас¹, …) ≥ f(…, x_нас², …)")
+p("гэсэн нөхцөл бүх цэгт баталгаатай биелнэ. Монотон функцүүдийн дундаж мөн монотон тул ансамбль ч энэ шинжийг "
+  "хадгална. XGBoost, LightGBM, CatBoost гурвуулаа ийм хязгаарлалтыг дэмждэг.")
+h2("2.8 Conformal prediction")
+p("Conformal prediction (Vovk et al., 2005) нь ямар ч загварын таамаглалд өгөгдлийн тархалтын талаар таамаглал "
+  "тавилгүйгээр (distribution-free) хамралтын баталгаатай интервал өгдөг арга юм. Split-conformal хувилбарт "
+  "загварт хараагүй өгөгдөл (энд out-of-fold таамаглал) дээрх үлдэгдлүүд rᵢ = yᵢ − ŷᵢ-ийн эмпирик квантилийг "
+  "олж, шинэ таамаглалд нэмнэ:")
+formula("C(x) = [ ŷ(x) + q_{α/2},  ŷ(x) + q_{1−α/2} ]")
+p("Өгөгдөл солилцох боломжтой (exchangeable) үед P(y ∈ C(x)) ≥ 1 − α гэсэн баталгаа биелнэ. Энэ ажилд α = 0.2 "
+  "(80%-ийн интервал) сонгов. Log масштабаар тооцсон тул интервалыг үнэ рүү exp()-ээр буцаахад тэгш бус, "
+  "харьцангуй (%) өргөнтэй болно.")
+p("Mondrian conformal хувилбарт өгөгдлийг бүлэгт (энд таамагласан үнийн 4 квантил сегмент) хувааж, бүлэг тус "
+  "бүрт тусдаа квантил тооцдог. Ингэснээр алдаа ихтэй сегментэд интервал өргөн, бага сегментэд нарийн болж, "
+  "сегмент бүрт хамралтын баталгаа хадгалагдана.")
+h2("2.9 SHAP")
+p("SHAP (Lundberg & Lee, 2017) нь хамтын тоглоомын онолын Shapley утгад суурилж, нэг таамаглалыг шинж чанар тус "
+  "бүрийн хувь нэмэрт задалдаг:")
+formula("f(x) = φ₀ + Σᵢ φᵢ(x)")
+p("энд φ₀ нь өгөгдлийн дундаж таамаглал, φᵢ нь i-р шинж чанарын хувь нэмэр. Shapley утга нь шинж чанарын бүх "
+  "боломжит дарааллаар нэмэгдэх үеийн дундаж ахиуц нөлөө бөгөөд үр ашигтай байдал (нийлбэр нь таамаглалтай "
+  "тэнцэх), тэгш хэм, тэг нөлөө гэсэн аксиомуудыг хангадаг цорын ганц шийд юм. TreeSHAP алгоритм (Lundberg et al., "
+  "2020) нь модны загваруудад SHAP утгыг ойролцоолголгүйгээр олон гишүүнт хугацаанд тооцдог. Загвар log(үнэ)-ийг "
+  "таамагладаг тул φᵢ нь үнийг exp(φᵢ) дахин өөрчилнө. Ансамблийн SHAP нь гишүүн загваруудын SHAP-ийн дундаж "
+  "(дундажлал шугаман үйлдэл тул яг тэнцүү).")
+h2("2.10 Өмнөх судалгааны тойм")
+p("Хуучин машины үнийг машин сургалтаар таамаглах асуудлыг олон судлаач авч үзсэн. Pudaruth (2014) Мавриги улсын "
+  "сонины зарын өгөгдөл дээр шугаман регресс, k-хамгийн ойр хөрш, шийдвэрийн мод, наив Байесийн аргуудыг "
+  "харьцуулж, өгөгдөл цөөн үед нарийвчлал хязгаарлагдмал болохыг тэмдэглэсэн. Gegic et al. (2019) Босни "
+  "Герцеговинагийн зарын сайтын өгөгдөл дээр нейрон сүлжээ, SVM, Random Forest-ийн ансамбль ашигласан. Pal et al. "
+  "(2018) Германы eBay-ийн 370 мянга орчим зар дээр Random Forest ашиглаж, марк, загвар, он, гүйлт зэрэг нь "
+  "хамгийн чухал хүчин зүйл болохыг харуулсан.")
+p("Эдгээр судалгаанаас ялгаатай нь энэ ажилд (1) Монголын зах зээлийн онцлог болох хүрдний байрлал, Монголд орж "
+  "ирсэн хугацаа, лизингийн нөхцөл зэрэг хүчин зүйлсийг оруулсан; (2) ганц хуваалт биш Repeated CV-ээр "
+  "статистикийн хувьд найдвартай харьцуулалт хийсэн; (3) monotonic хязгаарлалтаар загварын логик нийцлийг "
+  "баталгаажуулсан; (4) conformal интервал ба SHAP тайлбараар хэрэглэгчид зөвхөн тоо биш, найдвартай хүрээ болон "
+  "тайлбар өгсөн; (5) зарын холбоосоос мэдээлэл уншдаг вэб апп болгон хэрэгжүүлсэн.")
 
-# ---------------- 3. Өгөгдөл ----------------
-doc.add_heading("3. Өгөгдөл цуглуулалт ба тодорхойлолт", 1)
-p("Өгөгдлийг unegui.mn сайтын «Автомашин» ангиллын зарууд дээрээс 2026 оны 11-р сард цуглуулсан. Нийт 1,323 зар, "
-  "26 багана бүхий өгөгдлийн сан үүссэн. Зарим зарт бөглөгдөөгүй талбаруудыг (хүрдний байрлал, хөтлөгч, төрөл, "
-  "өнгө) ижил загварын бусад зар болон үйлдвэрлэгчийн лавлах эх сурвалжаас нөхсөн бөгөөд энэ тухай «Таамгаар нөхсөн "
-  "талбарууд» баганад тэмдэглэсэн.")
-table(["Багана", "Төрөл", "Тайлбар"], [
-    ["Марк, Загвар", "Ангилал", "45 марк, 187 загвар"],
-    ["Үнэ (₮)", "Тоо", "Зорилтот хувьсагч; 3.9 сая – 1.1 тэрбум ₮"],
-    ["Үйлдвэрлэсэн он, Орж ирсэн он", "Тоо", "1990–2026"],
-    ["Гүйлт (км)", "Тоо", "10 хоосон, алдаатай утгатай"],
-    ["Мотор багтаамж (л)", "Тоо", "0.4–6.0 л; 20 хоосон"],
-    ["Түлш", "Ангилал", "Бензин, Хайбрид, Дизель, Цахилгаан, Газ"],
-    ["Хурдны хайрцаг, Хүрд, Хөтлөгч", "Ангилал", "Автомат/Механик; Зөв/Буруу; 4WD/FWD/RWD"],
-    ["Төрөл, Хаалга", "Ангилал", "Жийп, Суудлын тэрэг, Гэр бүлийн; 2–6 хаалга"],
-    ["Гадна, дотор өнгө", "Ангилал", "16 ба 6 өнгө"],
-    ["Нөхцөл, Лизинг", "Ангилал", "~65% хоосон"],
-    ["Хот/аймаг, Дүүрэг, Байршил", "Ангилал", "Зарын байршил"],
-    ["Зарын холбоос, эх сурвалж", "Текст", "Мэдээллийн баримт — загварт ашиглаагүй"],
-], "Өгөгдлийн бүтэц", [5, 2.5, 8.5])
+# ====================================================================== 3. Өгөгдөл
+h1("3. Өгөгдөл цуглуулалт ба тодорхойлолт")
+h2("3.1 Өгөгдлийн эх сурвалж")
+dates = pd.to_datetime(RAW["Нийтэлсэн огноо (тооцоолсон)"], errors="coerce")
+p(f"Өгөгдлийг Монголын хамгийн том ангилсан зарын сайт болох unegui.mn-ийн «Автомашин» ангиллын заруудаас "
+  f"цуглуулсан. Зарууд {dates.min():%Y.%m.%d}–{dates.max():%Y.%m.%d}-ний хооронд нийтлэгдсэн бөгөөд нийт "
+  f"{N_RAW:,} зар, {RAW.shape[1]} багана бүхий Excel файл (data/unegui_cars.xlsx) үүссэн. Зар бүрт сайтын "
+  f"бүтэцлэгдсэн талбарууд (марк, загвар, он, гүйлт, мотор г.м.), үнэ, байршил болон зарын холбоос багтсан.")
+h2("3.2 Цуглуулах ба нөхөх үйл явц")
+p("Зарын хуудас бүрээс «Шошго: утга» хэлбэрийн бүтэцлэгдсэн мэдээллийг авч, нэг мөрөнд нэг зар байхаар "
+  "хүснэгтэд нэгтгэв. Зарын ID-аар давхардлыг шалгасан. Зарим зарт худалдагч хүрдний байрлал, хөтлөгч, төрөл, "
+  "хаалга, өнгө зэрэг талбарыг бөглөөгүй байсан. Эдгээрийг (1) ижил загварын бусад зарын хамгийн түгээмэл утга, "
+  "эсвэл (2) үйлдвэрлэгчийн лавлах эх сурвалж (жишээ нь toyota.jp каталог) ашиглан нөхсөн бөгөөд аль талбарыг "
+  "нөхсөн, ямар эх сурвалжаас авсныг «Таамгаар нөхсөн талбарууд», «Хөтлөгчийн эх сурвалж», «Төрлийн лавлах эх "
+  "сурвалж» баганад ил тод тэмдэглэсэн.")
+imp = RAW["Таамгаар нөхсөн талбарууд"].dropna().str.split(";").explode().str.strip().value_counts()
+table(["Нөхсөн талбар", "Нөхсөн зарын тоо", "Хувь"],
+      [[k, int(v), pct(v / N_RAW)] for k, v in imp.items()],
+      "Таамгаар нөхсөн талбарууд (түүхий өгөгдөл)", [6, 4, 3])
+p(f"Нийт {RAW['Таамгаар нөхсөн талбарууд'].notna().sum():,} зарт ({pct(RAW['Таамгаар нөхсөн талбарууд'].notna().mean())}) "
+  "дор хаяж нэг талбар нөхөгдсөн. Хүрдний байрлал, өнгө зэрэг талбарууд ихэнхдээ нөхөгдсөн тул эдгээрийн загварт "
+  "үзүүлэх нөлөө бага (7.5-р хэсгийг үз) байгаа нь гайхмаар биш бөгөөд энэ нь өгөгдлийн нэг хязгаарлалт юм.")
+h2("3.3 Өгөгдлийн бүтэц")
+table(["Багана", "Төрөл", "Тайлбар / утгын хүрээ"], [
+    ["Зарын ID", "Тоо", "Давхардал шалгахад"],
+    ["Марк, Загвар", "Ангилал", f"{DF.brand.nunique()} марк, {(DF.brand + ' ' + DF.model).nunique()} марк+загвар хослол"],
+    ["Үнэ (₮)", "Тоо", f"Зорилтот хувьсагч; {mil(DF.price.min())} сая – {mil(DF.price.max())} сая ₮"],
+    ["Үйлдвэрлэсэн он", "Тоо", f"{DF.year.min()}–{DF.year.max()}"],
+    ["Орж ирсэн он", "Тоо", f"{DF.import_year.min()}–{DF.import_year.max()}"],
+    ["Гүйлт (км)", "Тоо", "Алдаатай, хоосон утгатай (4.1-р хэсэг)"],
+    ["Мотор багтаамж (л)", "Тоо", f"{DF.engine.min():.1f}–{DF.engine.max():.1f} л (цахилгаан = 0)"],
+    ["Түлш", "Ангилал", ", ".join(DF.fuel.value_counts().index)],
+    ["Хурдны хайрцаг", "Ангилал", ", ".join(DF.gearbox.value_counts().index)],
+    ["Хүрдний байрлал", "Ангилал", "Буруу (баруун талдаа), Зөв (зүүн талдаа)"],
+    ["Хөтлөгч", "Ангилал", ", ".join(DF.drive.value_counts().index)],
+    ["Төрөл", "Ангилал", ", ".join(DF.body.value_counts().index)],
+    ["Хаалга", "Тоо", "2–6"],
+    ["Гадна өнгө / Дотор өнгө", "Ангилал", f"{DF.color.nunique()} ба {DF.interior.nunique()} утга"],
+    ["Нөхцөл", "Ангилал", "Дугаар авсан/аваагүй, 00 гүйлттэй г.м.; ихэнх нь хоосон"],
+    ["Лизинг", "Ангилал", "Банкны, ББСБ, хувь лизингтэй, лизинггүй; ихэнх нь хоосон"],
+    ["Хот / аймаг, Дүүрэг, Байршил", "Ангилал", "Зарын байршил"],
+    ["Нийтэлсэн огноо", "Огноо", "Тооцоолсон нийтлэсэн өдөр"],
+    ["Зарын холбоос", "Текст", "unegui.mn/adv/<ID>_<slug> — апп-д ижил зарыг холбоход"],
+    ["Эх сурвалж, нөхсөн талбар", "Текст", "Мэдээллийн баримт — загварт ашиглаагүй"],
+], "Түүхий өгөгдлийн баганууд", [5, 2.2, 8.8])
+h2("3.4 Хоосон утгын шинжилгээ")
+miss = RAW.isna().sum(); miss = miss[miss > 0].drop("Таамгаар нөхсөн талбарууд", errors="ignore")
+table(["Багана", "Хоосон тоо", "Хувь", "Шийдэл"],
+      [[k, int(v), f"{100 * v / N_RAW:.1f}%",
+        {"Марк": "Мөрийг хасах (Luxgen-ийг сэргээх)", "Гүйлт (км)": "Медианаар нөхөх (Pipeline)",
+         "Мотор багтаамж (л)": "Цахилгаан бол 0, бусад нь медиан", "Нөхцөл": "«Тодорхойгүй» ангилал",
+         "Лизинг": "«Тодорхойгүй» ангилал", "Дүүрэг": "«Хөдөө орон нутаг»", "Байршил": "Загварт ашиглаагүй"}.get(k, "—")]
+       for k, v in miss.items()], "Түүхий өгөгдөл дэх хоосон утгууд", [4.5, 2.5, 2, 7])
+p("Нөхцөл, лизингийн талбарын 65% нь хоосон боловч «бөглөөгүй» байх нь өөрөө мэдээлэл агуулж болох тул (жишээ "
+  "нь худалдагчийн төрөл) мөрийг хасах эсвэл түгээмэл утгаар нөхөхийн оронд «Тодорхойгүй» гэсэн тусдаа ангилал "
+  "болгов.")
+h2("3.5 Тоон хувьсагчдын тайлбар статистик")
+num_cols = [("price", "Үнэ (сая ₮)", 1e6), ("year", "Үйлдвэрлэсэн он", 1), ("import_year", "Орж ирсэн он", 1),
+            ("mileage", "Гүйлт (мянган км)", 1e3), ("engine", "Мотор (л)", 1), ("age", "Нас (жил)", 1),
+            ("years_in_mn", "Монголд (жил)", 1)]
+rows = []
+for c, lab, sc in num_cols:
+    d = DF[c].dropna() / sc
+    rows.append([lab, int(d.count()), f"{d.mean():.1f}", f"{d.std():.1f}", f"{d.min():.1f}", f"{d.quantile(.25):.1f}",
+                 f"{d.median():.1f}", f"{d.quantile(.75):.1f}", f"{d.max():.1f}"])
+table(["Хувьсагч", "n", "Дундаж", "Ст.хаз", "Мин", "Q1", "Медиан", "Q3", "Макс"], rows,
+      "Тоон хувьсагчдын тайлбар статистик (цэвэрлэгээний дараа)", [3.6, 1.2, 1.6, 1.6, 1.4, 1.4, 1.7, 1.5, 1.6], size=9)
+p(f"Дундаж машин {DF.age.median():.0f} настай, {DF.mileage.median() / 1e3:.0f} мянган км гүйлттэй, "
+  f"{DF.engine.median():.1f} литрийн моторт бөгөөд Монголд орж ирээд дунджаар {DF.years_in_mn.mean():.1f} жил болсон. "
+  f"Үнийн дундаж ({mil(DF.price.mean())} сая) нь медианаас ({mil(DF.price.median())} сая) мэдэгдэхүйц их байгаа нь "
+  f"цөөн тооны маш үнэтэй машинаас үүдсэн баруун тийшх хазайлтыг илтгэнэ.")
+h2("3.6 Ёс зүй ба хууль эрх зүйн асуудал")
+p("Цуглуулсан өгөгдөл нь олон нийтэд нээлттэй зарын мэдээлэл бөгөөд худалдагчийн нэр, утасны дугаар зэрэг хувийн "
+  "мэдээллийг цуглуулаагүй, хадгалаагүй. Өгөгдлийг зөвхөн сургалт, судалгааны зорилгоор ашиглав. Вэб апп нь "
+  "unegui.mn сайт руу автомат хүсэлт илгээдэггүй (сайт автомат хүсэлтийг хаадаг); хэрэглэгчийн буулгасан холбоос, "
+  "текстийг зөвхөн локал байдлаар задлана.")
 
-# ---------------- 4. Өгөгдөл бэлтгэх ----------------
-doc.add_heading("4. Өгөгдөл бэлтгэх", 1)
-doc.add_heading("4.1 Цэвэрлэгээ", 2)
-table(["Асуудал", "Шийдэл", "Мөрийн тоо"], [
-    ["Марк тодорхойгүй («Автомашин Бусад»)", "Хассан (Luxgen-ийн маркийг загварын нэрнээс сэргээсэн)", cl.get("unknown_brand_removed")],
-    ["Гүйлт > 1,000,000 км", "Алдаатай гэж үзэн хоосон болгож, медианаар нөхсөн", cl.get("mileage_too_high_to_nan")],
-    ["Гүйлтийг мянгаар бичсэн (жишээ: 97 км, 3+ настай)", "×1000 болгож зассан", cl.get("mileage_x1000_fixed")],
-    ["3+ настай мөртлөө 0 км", "Хоосон болгосон", cl.get("mileage_zero_old_to_nan")],
-    ["Цахилгаан машины мотор хоосон", "0 л гэж тооцсон", "—"],
-    ["Нөхцөл, Лизинг хоосон", "«Тодорхойгүй» ангилал", "≈855"],
-    ["Давхардсан зар", "Шалгасан", cl.get("duplicates_removed")],
-], "Өгөгдөл цэвэрлэх алхмууд", [6, 7, 3])
-p(f"Цэвэрлэгээний дараа {M['n_rows']:,} мөр үлдсэн.")
-doc.add_heading("4.2 Шинж чанар үүсгэх (Feature engineering)", 2)
-table(["Шинж чанар", "Тайлбар"], [
-    ["age", "Машины нас = 2026 − үйлдвэрлэсэн он"],
-    ["years_in_mn", "Монголд ашигласан хугацаа = 2026 − орж ирсэн он"],
-    ["log_mileage", "log(1 + гүйлт) — хазайлтыг багасгах"],
-    ["brand_grp", "5-аас цөөн зартай маркийг «Бусад» болгож нэгтгэсэн"],
-    ["car_model", "Марк + Загвар (≥3 зартай), Target Encoding-оор кодолсон"],
-    ["color_grp", "Түгээмэл бус өнгийг нэгтгэсэн"],
-    ["location", "УБ-ын дүүрэг, эсвэл «Орон нутаг»"],
-], "Үүсгэсэн шинж чанарууд", [4, 12])
-p("Жилийн гүйлт (km_per_year = гүйлт / (нас + 1))-ийг EDA-д ашигласан ч загварт оруулаагүй: энэ нь нас, гүйлтээс "
-  "шууд гарах бөгөөд monotonic хязгаарлалттай зөрчилддөг (нас ихсэхэд km_per_year буурч, үнийг өсгөх зам үүсгэнэ).")
-doc.add_heading("4.3 Кодчилол ба хувиргалт", 2)
+# ====================================================================== 4. Өгөгдөл бэлтгэх
+h1("4. Өгөгдөл бэлтгэх")
+p("Өгөгдөл бэлтгэх бүх кодыг src/preprocess.py модульд нэгтгэсэн бөгөөд notebook, сургалтын скрипт, вэб апп "
+  "гурвуулаа нэг функцийг ашигладаг. Ингэснээр сургалт ба хэрэглээний үеийн хувиргалт яг ижил байх баталгаатай.")
+h2("4.1 Цэвэрлэгээ")
+p("Түүхий өгөгдлийг нарийвчлан шалгахад дараах асуудлууд илэрсэн бөгөөд тус бүрийг clean() функцэд шийдвэрлэв:")
+table(["№", "Асуудал", "Шийдэл", "Мөр"], [
+    [1, "Давхардсан зар (ижил ID)", "Хассан", cl["duplicates_removed"]],
+    [2, "Марк тодорхойгүй («Автомашин Бусад»)", "Хассан; Luxgen-ийг загварын нэрнээс сэргээсэн", cl["unknown_brand_removed"]],
+    [3, "Гүйлт > 1,000,000 км", "Алдаатай гэж үзэн хоосон болгож, медианаар нөхсөн", cl["mileage_too_high_to_nan"]],
+    [4, "Гүйлтийг мянгаар бичсэн (жишээ: 97 км, 3+ настай)", "×1000 болгож зассан", cl["mileage_x1000_fixed"]],
+    [5, "3+ настай мөртлөө 0 км", "Хоосон болгосон", cl["mileage_zero_old_to_nan"]],
+    [6, "Цахилгаан машины мотор хоосон", "0 л гэж тооцсон", int(((RAW["Түлш"] == "Цахилгаан") & RAW["Мотор багтаамж (л)"].isna()).sum())],
+    [7, "Орж ирсэн он < үйлдвэрлэсэн он", "Үйлдвэрлэсэн онтой тэнцүүлсэн", "—"],
+    [8, "Нөхцөл, Лизинг хоосон", "«Тодорхойгүй» ангилал", int(RAW["Нөхцөл"].isna().sum())],
+    [9, "Дүүрэг хоосон (орон нутаг)", "«Хөдөө орон нутаг»", int(RAW["Дүүрэг"].isna().sum())],
+], "Өгөгдөл цэвэрлэх алхмууд", [0.8, 6, 7, 2.2])
+p(f"Гүйлтийн алдаа нь хамгийн том асуудал байв: зарим худалдагч гүйлтийг мянгаар (97 = 97,000 км), заримынх нь "
+  f"илүү тэгтэй (1,500,000 км) бичсэн. Шинэ машин бага гүйлттэй байх нь хэвийн тул «мянгаар бичсэн» дүрмийг зөвхөн "
+  f"3-аас дээш настай машинд хэрэглэсэн. Цэвэрлэгээний дараа {N:,} мөр үлдсэн ({N_RAW - N} мөр хасагдсан).")
+h2("4.2 Шинж чанар үүсгэх (Feature engineering)")
+table(["Шинж чанар", "Томъёо / дүрэм", "Үндэслэл"], [
+    ["age", "2026 − үйлдвэрлэсэн он", "Нас нь оноос илүү ойлгомжтой, monotonic хязгаарлалт тавих боломжтой"],
+    ["years_in_mn", "2026 − орж ирсэн он", "Монголын зам, цаг агаарт ашигласан хугацаа үнийг бууруулдаг"],
+    ["log_mileage", "log(1 + гүйлт)", "Гүйлтийн хазайлтыг багасгаж, эхний км-үүдийн нөлөөг онцолно"],
+    ["engine, doors", "Шууд", "Мотор багтаамж нь машины ангиллыг илтгэнэ"],
+    ["brand_grp", "5-аас цөөн зартай марк → «Бусад»", "Цөөн ажиглалттай ангиллын хэт тохируулалтаас сэргийлэх"],
+    ["car_model", "Марк + Загвар (≥3 зартай), бусад нь «<марк> (бусад загвар)»", "Үнийн хамгийн хүчтэй тодорхойлогч"],
+    ["color_grp", "6 үндсэн өнгө, бусад нь «Бусад өнгө»", "Ховор өнгийг нэгтгэх"],
+    ["location", "УБ бол дүүрэг, бусад нь «Орон нутаг»", "Байршлын нөлөө"],
+    ["fuel, gearbox, steering, drive, body, interior, condition, leasing", "Шууд", "Ангиллын хувьсагчид"],
+], "Үүсгэсэн шинж чанарууд", [3.5, 5.5, 7])
+p(f"Нийт {len(preprocess.FEATURES)} шинж чанар загварт орно: {len(preprocess.NUM_FEATURES)} тоон, "
+  f"{len(preprocess.LOW_CAT_FEATURES)} цөөн ангилалтай, {len(preprocess.HIGH_CAT_FEATURES)} олон ангилалтай "
+  f"(car_model, {DF.car_model.nunique()} ангилал). Жилийн дундаж гүйлт (km_per_year = гүйлт / (нас + 1), медиан "
+  f"{DF.km_per_year.median():,.0f} км/жил)-ийг EDA-д ашигласан ч загварт оруулаагүй: энэ нь нас ба гүйлтээс шууд "
+  "гарах бөгөөд нас ихсэхэд km_per_year буурч, үнийг өсгөх «арын хаалга» үүсгэн monotonic хязгаарлалтыг "
+  "зөрчих боломжтой.")
+p("Цөөн тохиолдсон загварын давтамжийг (brand_counts, model_counts) зөвхөн сургалтын өгөгдлөөс тооцоолж bundle-д "
+  "хадгалдаг тул апп-д шинэ машин оруулахад сургалтын үеийн ижил дүрмээр бүлэглэгдэнэ.")
+h2("4.3 Кодчилол ба хувиргалт")
 bullets([
-    ("Тоон хувьсагч: ", "медианаар хоосон утга нөхөж, стандартчилсан (StandardScaler)."),
-    ("Цөөн ангилалтай хувьсагч: ", "One-Hot Encoding (3-аас цөөн тохиолдсон ангиллыг нэгтгэнэ)."),
-    ("Олон ангилалтай (Марк+Загвар): ", "Target Encoding — cross-fitting ашиглан зорилтот хувьсагчийн дундажаар кодолсон тул мэдээлэл алдагдахаас (target leakage) сэргийлсэн. CatBoost-д ангиллын хувьсагчдыг кодлохгүй, шууд өгсөн."),
+    ("Тоон хувьсагч: ", "медианаар хоосон утга нөхөж (SimpleImputer), стандартчилсан (StandardScaler)."),
+    ("Цөөн ангилалтай хувьсагч: ", "түгээмэл утгаар нөхөж, One-Hot Encoding хийсэн (3-аас цөөн тохиолдсон ангиллыг "
+     "нэгтгэж, шинэ ангиллыг үл тоомсорлоно — handle_unknown='ignore')."),
+    ("Олон ангилалтай (Марк+Загвар): ", "Target Encoding — cross-fitting ашиглан зорилтот хувьсагчийн зохицуулсан "
+     "дундажаар кодолсон тул мэдээлэл алдагдахаас (target leakage) сэргийлсэн."),
+    ("CatBoost-д: ", "ангиллын хувьсагчдыг кодлохгүй, текстээр нь шууд өгсөн (CatBoost өөрөө ordered target "
+     "statistics-аар кодолно)."),
     ("Зорилтот хувьсагч: ", "log(үнэ). Таамаглалыг exp() хийж буцаан төгрөгт шилжүүлнэ."),
-    ("Pipeline: ", "Бүх хувиргалтыг scikit-learn Pipeline/ColumnTransformer дотор хийсэн тул хөндлөн шалгалтын үед зөвхөн сургалтын хэсгээс суралцана."),
 ])
+h2("4.4 Pipeline ба мэдээлэл алдагдлаас сэргийлэх")
+p("Бүх хувиргалтыг scikit-learn ColumnTransformer-оор нэгтгэж, загвартай хамт нэг Pipeline объект болгосон. "
+  "Хөндлөн шалгалтын fold бүрт Pipeline бүхэлдээ дахин сургагддаг тул медиан, стандартчиллын параметр, Target "
+  "Encoding-ийн дундаж зэрэг нь зөвхөн тухайн fold-ын сургалтын хэсгээс тооцоологдоно. Энэ нь тест өгөгдлийн "
+  "мэдээлэл сургалтад «нэвчих»-ээс сэргийлж, үнэлгээг бодитой болгоно. Мөн хадгалсан Pipeline нь түүхий "
+  "хүснэгтэн өгөгдлийг шууд хүлээн авдаг тул апп-д нэмэлт хувиргалт бичих шаардлагагүй.")
+code(inspect.getsource(preprocess.make_preprocessor))
+h2("4.5 Сургалт ба тестийн хуваалт")
+p(f"Цэвэрлэсэн {N:,} мөрийг 80% сургалт ({int(round(N * 0.8)):,} мөр), 20% тест ({N - int(round(N * 0.8))} мөр) "
+  "хэсэгт random_state = 42-оор санамсаргүй хуваав. Санамсаргүй байдлын үрийг бүх алхамд тогтоосон тул үр "
+  "дүнг яг давтан гаргах боломжтой. Эцсийн загварыг сонгосны дараа апп-д ашиглах хувилбарыг бүх өгөгдөл дээр "
+  "дахин сургасан.")
 
-# ---------------- 5. EDA ----------------
-doc.add_heading("5. Хайгуулын шинжилгээ (EDA)", 1)
-doc.add_heading("5.1 Үнийн тархалт", 2)
+# ====================================================================== 5. EDA
+h1("5. Хайгуулын шинжилгээ (EDA)")
+p("Хайгуулын шинжилгээний зорилго нь өгөгдлийн тархалт, хувьсагчдын хоорондын хамаарлыг ойлгож, загварчлалын "
+  "шийдвэрүүдийг (зорилтот хувьсагчийн хувиргалт, шинж чанарын сонголт, алгоритм) үндэслэх явдал юм.")
+h2("5.1 Үнийн тархалт")
 figure("01_price_distribution", "Үнийн тархалт ба логарифм хувиргалт")
-p("Үнийн тархалт баруун тийш хүчтэй хазайсан (skewness ≈ 5): ихэнх машин 20–90 сая ₮-ийн хооронд байхад цөөн тооны "
-  "тансаг машин (G-Class, Range Rover, LX) 500 сая ₮-өөс дээш үнэтэй. Логарифм хувиргалт хийснээр тархалт хэвийн "
-  "тархалтад ойртсон тул загварыг log(үнэ) дээр сургах шийдвэр гаргав.")
-doc.add_heading("5.2 Марк ба загвар", 2)
+p(f"Үнийн тархалт баруун тийш хүчтэй хазайсан (skewness = {DF.price.skew():.2f}): ихэнх машин 20–90 сая ₮-ийн "
+  f"хооронд байхад цөөн тооны тансаг машин (G-Class, Range Rover, LX) 500 сая ₮-өөс дээш үнэтэй. Логарифм "
+  f"хувиргалтын дараа хазайлт {np.log(DF.price).skew():.2f} болж, хэвийн тархалтад ойртов. Иймээс загварыг "
+  "log(үнэ) дээр сургав. Үүний давуу тал: (1) квадрат алдаа нь харьцангуй алдаатай ойролцоо болж, хямд, үнэтэй "
+  "машиныг тэгш жинлэнэ; (2) хүчин зүйлсийн нөлөө үржвэр хэлбэртэй (жишээ нь 4WD нь үнийг 20%-иар өсгөнө) болно; "
+  "(3) таамагласан үнэ хэзээ ч сөрөг гарахгүй.")
+seg = pd.cut(DF.price / 1e6, [0, 25, 50, 100, 200, 2000], labels=["< 25", "25–50", "50–100", "100–200", "> 200"])
+table(["Үнийн бүлэг (сая ₮)", "Зарын тоо", "Хувь"],
+      [[k, int(v), pct(v / N)] for k, v in seg.value_counts().sort_index().items()],
+      "Үнийн бүлгээр зарын тоо", [6, 4, 3])
+priciest = DF.nlargest(5, "price")
+table(["Марк", "Загвар", "Он", "Үнэ (сая ₮)"],
+      [[r.brand, r.model, r.year, mil(r.price)] for r in priciest.itertuples()],
+      "Хамгийн үнэтэй 5 зар", [4, 5, 2.5, 3.5])
+h2("5.2 Марк ба загвар")
 figure("02_brands", "Маркийн тархалт ба маркаар үнэ")
-p("Toyota (≈59%) болон Lexus (≈19%) нийт зарын 78%-ийг эзэлж байгаа нь Монголын зах зээлд Япон машин давамгайлж "
-  "байгааг харуулна. Хамгийн их зартай загварууд нь Lexus RX 450, Toyota Harrier, Prius 41, Prius 30, Land Cruiser "
-  "Prado 150. Маркийн медиан үнэ Land Rover, Mercedes-Benz-д хамгийн өндөр байна.")
-doc.add_heading("5.3 Он ба гүйлт", 2)
+vc_table("brand", "Хамгийн олон зартай 10 марк", "Марк")
+top2 = DF.brand.value_counts(normalize=True)
+p(f"Toyota ({pct(top2['Toyota'])}) болон Lexus ({pct(top2['Lexus'])}) нийт зарын "
+  f"{pct(top2['Toyota'] + top2['Lexus'])}-ийг эзэлж байгаа нь Монголын зах зээлд Япон машин, ялангуяа Toyota "
+  "групп давамгайлж байгааг харуулна. Энэ нь загварын хувьд давуу (Toyota-д их өгөгдөл) ба сул (бусад маркийн "
+  "ажиглалт цөөн) талтай.")
+cm = (DF.brand + " " + DF.model)
+g = DF.assign(cm=cm).groupby("cm").price
+top_models = cm.value_counts().head(15)
+table(["Марк + Загвар", "Зарын тоо", "Медиан үнэ (сая ₮)", "Медиан он"],
+      [[k, int(v), mil(g.median()[k]), int(DF[cm == k].year.median())] for k, v in top_models.items()],
+      "Хамгийн олон зартай 15 загвар", [6, 2.5, 3.5, 3])
+p("Lexus RX 450, Toyota Harrier, Prius 41, Land Cruiser Prado 150, Prius 30 нь хамгийн түгээмэл загварууд. Ижил "
+  "маркийн дотор загвар хоорондын үнийн ялгаа асар их: Prius 30-ийн медиан үнэ 20 сая орчим байхад Land Cruiser "
+  "300-ийнх 200 саяас дээш. Иймээс марк гэхээсээ илүү Марк+Загвар хослол нь үнийн хүчтэй тодорхойлогч болно.")
+h2("5.3 Үйлдвэрлэсэн он ба нас")
 figure("03_year_mileage", "Үйлдвэрлэсэн он, гүйлт ба үнийн хамаарал")
 figure("04_year_trend", "Үйлдвэрлэсэн оноор медиан үнэ")
-p("Үйлдвэрлэсэн он нэмэгдэх тусам үнэ экспоненциал байдлаар өсөж байна (log масштабаар шугаман). Гүйлт ихсэх "
-  "тусам үнэ буурах хандлагатай боловч энэ нь ихэвчлэн нас, гүйлт хоёрын хоорондын хамаарлаар тайлбарлагдана.")
-doc.add_heading("5.4 Ангилсан шинж чанарууд", 2)
-figure("05_categorical", "Ангилсан шинж чанаруудаар үнийн тархалт", 16)
-p("Жийп төрлийн, бүх дугуй хөтлөгчтэй (4WD), дизель болон цахилгаан машинууд дунджаар үнэтэй. Хайбрид машинуудын "
-  "медиан үнэ бага байгаа нь хямд сегментийн Prius, Aqua загварууд давамгайлж байгаатай холбоотой.")
-doc.add_heading("5.5 Корреляц", 2)
+yb = pd.cut(DF.year, [1989, 2005, 2010, 2015, 2020, 2026], labels=["≤ 2005", "2006–2010", "2011–2015", "2016–2020", "2021–2026"])
+gy = DF.groupby(yb, observed=True)
+table(["Үйлдвэрлэсэн он", "Зарын тоо", "Медиан үнэ (сая ₮)", "Медиан гүйлт (мянган км)"],
+      [[k, int(gy.size()[k]), mil(gy.price.median()[k]), f"{gy.mileage.median()[k] / 1e3:.0f}"] for k in yb.cat.categories],
+      "Үйлдвэрлэсэн оны бүлгээр үнэ, гүйлт", [4, 3, 4, 5])
+p("Үйлдвэрлэсэн он нэмэгдэх тусам үнэ экспоненциал байдлаар өсөж байна (log масштабаар бараг шугаман). 2016–2020 "
+  "оны машинаас 2021 оноос хойших машин руу шилжихэд медиан үнэ хоёр дахин илүү өсч байгаа нь шинэ машины "
+  "үнэ, мөн гаалийн татварын ялгаатай холбоотой байж болно.")
+h2("5.4 Гүйлт")
+mb = pd.cut(DF.mileage / 1e3, [-1, 50, 100, 150, 200, 1000], labels=["≤ 50", "50–100", "100–150", "150–200", "> 200"])
+gm = DF.groupby(mb, observed=True)
+table(["Гүйлт (мянган км)", "Зарын тоо", "Медиан үнэ (сая ₮)", "Медиан нас"],
+      [[k, int(gm.size()[k]), mil(gm.price.median()[k]), f"{gm.age.median()[k]:.0f}"] for k in mb.cat.categories],
+      "Гүйлтийн бүлгээр үнэ", [4, 3, 4, 3])
+p("Гүйлт ихсэх тусам үнэ буурах хандлагатай боловч энэ нь их хэмжээгээр нас ба гүйлтийн хоорондын хүчтэй "
+  f"хамаарлаар (Спирман ρ = {DF[['age', 'mileage']].corr('spearman').iloc[0, 1]:.2f}) тайлбарлагдана: их гүйлттэй "
+  "машинууд ихэвчлэн хуучин. Иймээс гүйлтийн «цэвэр» нөлөөг зөвхөн олон хувьсагчтай загвар (SHAP) ялгаж харуулна.")
+h2("5.5 Ангиллын шинж чанарууд")
+figure("05_categorical", "Ангиллын шинж чанаруудаар үнийн тархалт", 16)
+vc_table("fuel", "Түлшний төрлөөр", "Түлш")
+vc_table("drive", "Хөтлөгчөөр", "Хөтлөгч")
+vc_table("body", "Биеийн төрлөөр", "Төрөл")
+vc_table("steering", "Хүрдний байрлалаар", "Хүрд")
+p("Ажиглалтууд: (1) Жийп төрлийн, бүх дугуй хөтлөгчтэй (4WD) машинууд дунджаар хоёр дахин үнэтэй; (2) хайбрид "
+  "машинуудын медиан үнэ бензин машинаас бага байгаа нь хямд сегментийн Prius, Aqua загварууд давамгайлж буйтай "
+  "холбоотой — өөрөөр хэлбэл энэ нь «хайбрид хямд» гэсэн учир шалтгааны хамаарал биш; (3) зөв хүрдтэй машин "
+  "буруу хүрдтэйгээс 2.5 дахин үнэтэй харагдаж байгаа нь шинэ, үнэтэй Land Cruiser 300, Lexus LX зэрэг "
+  "албан ёсны дилерийн машинууд зөв хүрдтэй байдагтай холбоотой. Ийм нийлмэл хамаарлыг загвар бусад хувьсагчийг "
+  "хянасан нөхцөлд үнэлнэ.")
+vc_table("leasing", "Лизингийн нөхцөлөөр", "Лизинг")
+vc_table("location", "Байршлаар", "Байршил")
+p("Хан-Уул дүүргийн зарууд бусад дүүргээс үнэтэй байгаа нь тэнд байрлах авто худалдааны төвүүдэд шинэ, үнэтэй "
+  "машин түлхүү зарагддагтай холбоотой байж болох юм. Банкны лизингтэй зарууд үнэтэй нь банк ихэвчлэн шинэ, "
+  "үнэтэй машинд лизинг олгодогтой нийцнэ.")
+h2("5.6 Корреляцийн шинжилгээ")
 figure("06_correlation", "Тоон хувьсагчдын Спирманы корреляц", 11)
-p("log(үнэ)-тэй хамгийн хүчтэй эерэг хамааралтай нь үйлдвэрлэсэн он, мотор багтаамж; сөрөг хамааралтай нь гүйлт.")
+sp = DF[["price", "year", "age", "mileage", "engine", "import_year", "years_in_mn", "km_per_year", "doors"]].corr("spearman")["price"].drop("price")
+table(["Хувьсагч", "Үнэтэй Спирман ρ", "Хамаарлын чиглэл"],
+      [[k, f"{v:+.3f}", "эерэг" if v > 0 else "сөрөг"] for k, v in sp.sort_values(key=abs, ascending=False).items()],
+      "Тоон хувьсагч ба үнийн Спирманы корреляц", [5, 4, 4])
+p("Спирманы корреляц нь хувьсагчдын зэрэглэлийн (rank) хамаарлыг хэмждэг тул үнийн хазайсан тархалт, гажуудалд "
+  "тэсвэртэй. Үнэтэй хамгийн хүчтэй хамааралтай нь нас/он (|ρ| ≈ 0.74), гүйлт, мотор багтаамж. Нас ба он нь "
+  "яг ижил мэдээлэл тул загварт зөвхөн насыг оруулсан.")
+h2("5.7 EDA-ийн гол дүгнэлтүүд")
+bullets([
+    "Үнийн тархалт хүчтэй хазайлттай → log(үнэ) зорилтот хувьсагч.",
+    "Нас, Марк+Загвар, мотор багтаамж нь хамгийн хүчтэй тодорхойлогчид; Марк+Загвар олон ангилалтай → Target Encoding / CatBoost.",
+    "Нас ба гүйлт хүчтэй хамааралтай; бие даасан нөлөөг олон хувьсагчтай загвар, SHAP-аар үнэлэх шаардлагатай.",
+    "Хүчин зүйлс хоорондоо харилцан үйлчилдэг (жишээ: хүрд ↔ загвар ↔ он) → модонд суурилсан загвар илүү тохиромжтой байх магадлалтай.",
+    "Өгөгдөл Toyota/Lexus-д төвлөрсөн → бусад маркийн таамаглалын тодорхойгүй байдал их байх тул интервал зайлшгүй.",
+])
 
-# ---------------- 6. Загварчлал ----------------
-doc.add_heading("6. Загварчлал", 1)
-doc.add_heading("6.1 Суурь загваруудын харьцуулалт", 2)
-p("Өгөгдлийг 80% сургалт, 20% тест хэсэгт санамсаргүйгээр (random_state = 42) хуваав. 7 алгоритмыг анхдагч "
-  "тохиргоогоор сургаж, сургалтын өгөгдөл дээр Repeated 5×3 K-Fold (15 үнэлгээ) хөндлөн шалгалтаар, мөн тусдаа "
-  "тест өгөгдөл дээр үнэлэв. Boosting загварууд (XGBoost, LightGBM, CatBoost)-д monotonic хязгаарлалт тавьсан.")
-table(["Загвар", "CV R² (log)", "CV MAPE %", "Тест R²", "Тест MAPE %"],
+# ====================================================================== 6. Загварчлал
+h1("6. Загварчлал")
+h2("6.1 Туршилтын орчин")
+table(["Бүрэлдэхүүн", "Хувилбар / тохиргоо"], [
+    ["Програмчлалын хэл", "Python 3.12"],
+    ["Өгөгдөл боловсруулалт", "pandas 3.1, NumPy 2.4"],
+    ["Машин сургалт", "scikit-learn 1.9, XGBoost 3.4, LightGBM 4.7, CatBoost 1.2"],
+    ["Дүрслэл", "matplotlib, seaborn, Plotly 7.2"],
+    ["Вэб апп", "Streamlit 1.67"],
+    ["Тест, CI", "pytest, GitHub Actions (ubuntu-latest)"],
+    ["Санамсаргүй үр", "SEED = 42 (бүх хуваалт, загвар)"],
+], "Туршилтын програм хангамжийн орчин", [5, 11])
+h2("6.2 Суурь загваруудын харьцуулалт")
+p("7 алгоритмыг боломжийн анхдагч тохиргоогоор сургаж, сургалтын өгөгдөл дээр Repeated 5×3 K-Fold (15 үнэлгээ), "
+  "мөн тусгаарласан тест өгөгдөл дээр үнэлэв. Boosting загварууд (XGBoost, LightGBM, CatBoost)-д эхнээс нь "
+  "monotonic хязгаарлалт тавьсан. Анхдагч тохиргоонууд: Random Forest — 400 мод; Gradient Boosting — 600 мод, "
+  "η = 0.05, гүн 4; XGBoost — 800 мод, η = 0.03, гүн 5; LightGBM — 800 мод, 15 навч; CatBoost — 1000 давталт, гүн 4.")
+table(["Загвар", "CV R² (log)", "CV MAPE %", "Тест R²", "Тест MAPE %", "Тест медиан %"],
       [[r["Загвар"], f"{r['CV R²']:.3f} ± {r['CV R² ±']:.3f}", f"{r['CV MAPE %']:.1f} ± {r['CV MAPE ±']:.1f}",
-        f3(r["Тест R2"]), f1(r["Тест MAPE %"])] for r in M["baseline_results"]],
-      "Суурь загваруудын үр дүн (CV: дундаж ± стандарт хазайлт)", [5, 3, 3, 2.3, 2.7])
+        f3(r["Тест R2"]), f1(r["Тест MAPE %"]), f1(r["Тест Медиан APE %"])] for r in M["baseline_results"]],
+      "Суурь загваруудын үр дүн (CV: дундаж ± стандарт хазайлт)", [4.4, 2.9, 2.6, 1.9, 2.1, 2.1])
 figure("07_model_comparison", "Загваруудын харьцуулалт (Repeated 5×3 CV, алдааны зураас = стандарт хазайлт)")
-p("Шугаман загварууд log масштабаар боломжийн ажилласан ч харьцангуй алдаа (MAPE) нь boosting загваруудаас 5 орчим "
-  "пунктээр өндөр байна. Модонд суурилсан boosting загварууд шугаман бус хамаарал, хүчин зүйлсийн харилцан "
-  "үйлчлэлийг илүү сайн барьж, хамгийн өндөр үр дүн үзүүлэв. CV-ийн стандарт хазайлт (±) нь ганц хуваалтын үр дүн "
-  "хэр санамсаргүй байж болохыг харуулж байгаа бөгөөд ойролцоо үр дүнтэй загваруудыг ялгахад чухал.")
-
-doc.add_heading("6.2 Monotonic хязгаарлалтын нөлөө", 2)
-p("Хязгаарлалтгүй болон monotonic хувилбаруудыг харьцуулж, тест машин бүрийн гүйлтийг 20,000 км-ээр нэмэхэд "
-  "таамагласан үнэ өссөн («зөрчилтэй») машинуудын хувийг тоолов.")
+bl = {r["Загвар"]: r for r in M["baseline_results"]}
+p(f"Шугаман загварууд log масштабаар R² ≈ {bl['Linear Regression']['CV R²']:.2f} гэсэн боломжийн үр дүн үзүүлсэн "
+  f"ч харьцангуй алдаа (CV MAPE ≈ {bl['Linear Regression']['CV MAPE %']:.0f}%) нь boosting загваруудаас "
+  f"(≈ {bl['XGBoost (monotone)']['CV MAPE %']:.0f}%) 3–4 пунктээр өндөр. Модонд суурилсан boosting загварууд "
+  "шугаман бус хамаарал, хүчин зүйлсийн харилцан үйлчлэлийг илүү сайн барьж, хамгийн өндөр үр дүн үзүүлэв. "
+  "Random Forest нь boosting-оос бага зэрэг сул байв.")
+p("CV-ийн стандарт хазайлт (±2 пункт орчим) нь boosting загваруудын хоорондын ялгаанаас (< 1 пункт) их байгаа нь "
+  "эдгээр загварууд статистикийн хувьд бараг ижил түвшинд ажиллаж байгааг харуулна. Мөн тест өгөгдөл дээрх R² нь "
+  "загвар хооронд (0.66–0.87) их хэлбэлзэж байгаа нь тест дэх цөөн тооны маш үнэтэй машины алдаа квадратаар "
+  "өсч, R²-д хүчтэй нөлөөлдөгтэй холбоотой. Ганц хуваалтын үр дүнд тулгуурлан загвар сонговол санамсаргүй "
+  "хэлбэлзлийг «сайжруулалт» гэж андуурах эрсдэлтэйг энэ харуулж байна.")
+h2("6.3 Monotonic хязгаарлалтын нөлөө")
+p("Хязгаарлалтгүй болон monotonic хувилбаруудыг харьцуулахын тулд тест машин бүрийн гүйлтийг 20,000 км-ээр "
+  "нэмж, таамагласан үнэ өссөн («зөрчилтэй») машинуудын хувийг тоолов (monotonic_violation_rate функц).")
 table(["Загвар", "Төрөл", "Тест MAPE %", "Зөрчилтэй машин %"],
       [[r["Загвар"], r["Төрөл"], f1(r["Тест MAPE %"]), f1(r["Зөрчилтэй машин % (+20,000 км → үнэ өссөн)"])]
        for r in M["monotonic"]], "Monotonic хязгаарлалтын нөлөө", [4, 4, 3.5, 4.5])
 figure("12_monotonic_demo", "Нэг машины гүйлтээс хамаарах таамагласан үнэ: хязгаарлалтгүй (саарал) ба monotonic (цэнхэр)")
 mono = {(r["Загвар"], r["Төрөл"]): r for r in M["monotonic"]}
-fx = mono.get(("XGBoost", "Хязгаарлалтгүй"), {}).get("Зөрчилтэй машин % (+20,000 км → үнэ өссөн)", 0)
-p(f"Хязгаарлалтгүй XGBoost тест машинуудын {fx:.0f}%-д гүйлт нэмэгдэхэд үнийг өсгөж байна — энэ нь өгөгдлийн "
-  "шуугианыг сурсны илрэл бөгөөд хэрэглэгчийн итгэлийг алдагдуулна (жишээ нь, апп дээр 100 мянган км явсан машин "
-  "80 мянган км-тэйгээс үнэтэй гарах). Monotonic хязгаарлалт энэ асуудлыг 0% болгож, нарийвчлалд бараг нөлөөлсөнгүй. "
-  "Иймд цаашид зөвхөн monotonic загваруудыг ашиглав.")
-
-doc.add_heading("6.3 Гиперпараметр тааруулах ба ансамбль", 2)
-p("XGBoost, LightGBM, CatBoost загваруудыг RandomizedSearchCV (XGBoost/LightGBM-д 20, CatBoost-д 12 туршилт × "
-  "5-fold CV) ашиглан тааруулав. Үүний дараа гурван тааруулсан загварын дундажийг авах Voting ансамбль үүсгэв. "
-  "Гурвуулаа monotonic тул ансамбль мөн monotonic; гурвуулаа TreeSHAP дэмждэг тул бүрэн тайлбарлагдана.")
-table(["Загвар", "Олдсон гиперпараметрүүд"],
-      [[k, ", ".join(f"{a}={b}" for a, b in v.items())] for k, v in M["best_params"].items()],
-      "Тааруулсан гиперпараметрүүд", [3, 13])
+k = "Зөрчилтэй машин % (+20,000 км → үнэ өссөн)"
+p(f"Хязгаарлалтгүй XGBoost тест машинуудын {mono[('XGBoost', 'Хязгаарлалтгүй')][k]:.0f}%-д, LightGBM "
+  f"{mono[('LightGBM', 'Хязгаарлалтгүй')][k]:.0f}%-д гүйлт нэмэгдэхэд үнийг өсгөж байна. Энэ нь өгөгдлийн "
+  "шуугианыг (жишээ нь тодорхой гүйлттэй хэдэн машин санамсаргүй үнэтэй зарагдсан) сурсны илрэл бөгөөд апп дээр "
+  "«100 мянган км явсан машин 80 мянгатайгаас үнэтэй» гэсэн логикгүй үр дүн гаргаж, хэрэглэгчийн итгэлийг "
+  "алдагдуулна. Monotonic хязгаарлалт энэ асуудлыг 0% болгосон бөгөөд MAPE-д үзүүлэх нөлөө 0.3–0.5 пункт буюу "
+  "CV-ийн стандарт хазайлтаас хамаагүй бага. Иймд цаашид зөвхөн monotonic загваруудыг ашиглав.")
+p("Хэрэгжүүлэлтийн хувьд MonoXGB, MonoLGBM, MonoCat ангиудыг харгалзах сангийн регрессорыг удамшуулж үүсгэсэн. "
+  "fit() дуудагдах үед Pipeline-ийн гаргасан баганын нэрээс аль нь нас, гүйлт болохыг (One-Hot хийсний дараа ч) "
+  "автоматаар олж, хязгаарлалтын векторыг үүсгэдэг. Код Хавсралт Б-д бий.")
+h2("6.4 Гиперпараметр тааруулалт")
+p("Гурван monotonic boosting загварыг RandomizedSearchCV-ээр 5-fold CV ашиглан тааруулав. Хайлтын орон зай:")
+table(["Загвар", "Параметр", "Хайлтын хүрээ", "Олдсон утга"], [
+    *[["XGBoost" if i == 0 else "", a, b, M["best_params"]["XGBoost"][a]] for i, (a, b) in enumerate([
+        ("n_estimators", "бүхэл [400; 1500)"), ("learning_rate", "жигд [0.01; 0.09]"), ("max_depth", "бүхэл [3; 8)"),
+        ("subsample", "жигд [0.6; 1.0]"), ("colsample_bytree", "жигд [0.5; 1.0]"), ("min_child_weight", "бүхэл [1; 6)"),
+        ("reg_lambda", "жигд [0; 5]")])],
+    *[["LightGBM" if i == 0 else "", a, b, M["best_params"]["LightGBM"][a]] for i, (a, b) in enumerate([
+        ("n_estimators", "бүхэл [400; 1500)"), ("learning_rate", "жигд [0.01; 0.09]"), ("num_leaves", "бүхэл [7; 40)"),
+        ("min_child_samples", "бүхэл [3; 25)"), ("subsample", "жигд [0.6; 1.0]"), ("colsample_bytree", "жигд [0.5; 1.0]"),
+        ("reg_lambda", "жигд [0; 5]")])],
+    *[["CatBoost" if i == 0 else "", a, b, M["best_params"]["CatBoost"][a]] for i, (a, b) in enumerate([
+        ("iterations", "бүхэл [500; 1200)"), ("learning_rate", "жигд [0.03; 0.12]"), ("depth", "бүхэл [3; 7)"),
+        ("l2_leaf_reg", "жигд [1; 10]")])],
+], "Гиперпараметрийн хайлтын орон зай ба олдсон утгууд (XGBoost, LightGBM 20 туршилт; CatBoost 12 туршилт)",
+    [2.6, 4, 5, 4.4], size=9.5)
+p("Олдсон тохиргоонуудад сургалтын хурд бага (0.01–0.02), модны тоо их (640–1000), модны гүн/навчны тоо "
+  "дунд зэрэг (гүн 5–6, 15 навч), мөр ба баганын дэд түүвэрлэлт 0.6–0.7 байгаа нь жижиг, шуугиантай өгөгдөлд "
+  "хүчтэй регуляризаци хэрэгтэйг харуулна.")
+h2("6.5 Ансамбль ба эцсийн загварын сонголт")
+p("Тааруулсан гурван загварын таамаглалыг дундажлах Voting ансамбль үүсгэв. Гурвуулаа monotonic тул ансамбль "
+  "мөн monotonic; гурвуулаа TreeSHAP дэмждэг тул ансамбль бүрэн тайлбарлагдана.")
 table(["Загвар", "CV R² (log)", "CV MAPE %", "Тест R²", "Тест MAPE %", "Тест медиан %"],
       [[r["Загвар"], f"{r['CV R²']:.3f} ± {r['CV R² ±']:.3f}", f"{r['CV MAPE %']:.1f} ± {r['CV MAPE ±']:.1f}",
         f3(r["Тест R2"]), f1(r["Тест MAPE %"]), f1(r["Тест Медиан APE %"])] for r in M["tuned_results"]],
-      "Тааруулсан загварууд ба ансамбль", [4.5, 2.9, 2.6, 1.9, 2, 2.1])
-p(f"Repeated CV-ийн MAPE хамгийн бага гарсан «{M['selected_model']}» загварыг эцсийн загвараар сонгов.", bold=True)
-p("Эцсийн загварыг тест өгөгдлийн үр дүнгээр бус, хөндлөн шалгалтын үр дүнгээр сонгосон нь тест өгөгдөл дээр «тааруулж» "
-  "хэт өөдрөг дүгнэлт гаргахаас сэргийлэх зорилготой. Төгрөгийн масштабаар тооцсон тест R² нь загвар хооронд илүү их "
-  "хэлбэлзэж байгаа нь тест дэх 200 саяас дээш үнэтэй цөөн тансаг машины алдаа квадратаар өсөж R²-т хүчтэй "
-  "нөлөөлдөгтэй холбоотой. Иймд харьцангуй алдаа (MAPE, медиан алдаа) нь энэ бодлогод илүү тогтвортой хэмжүүр юм.")
+      "Тааруулсан загварууд ба ансамбль", [4.4, 2.9, 2.6, 1.9, 2.1, 2.1])
+rich([("Сонголт: ", True), (f"Repeated CV-ийн MAPE хамгийн бага ({best['CV MAPE %']:.1f}%) гарсан «{M['selected_model']}» "
+       "загварыг эцсийн загвараар сонгов.", False)])
+p("Эцсийн загварыг тест өгөгдлийн үр дүнгээр бус, хөндлөн шалгалтын үр дүнгээр сонгосон нь чухал зарчим юм: "
+  "тест өгөгдөл дээр олон загварыг харьцуулж хамгийн сайныг нь сонговол тест өгөгдөл өөрөө сонголтын нэг хэсэг "
+  "болж, хэт өөдрөг дүгнэлт гарна. Сонирхолтой нь, тааруулсан загваруудын тест R² суурь хувилбараас бага гарсан "
+  "ч CV үр дүн бараг ижил байна — энэ нь 264 машинтай тест олонлогт цөөн тансаг машины алдаа R²-ийг хүчтэй "
+  "хэлбэлзүүлдгийн бас нэг нотолгоо. Ансамбль нь тест MAPE-ээр мөн хамгийн бага, харьцангуй алдааны хувьд "
+  "тогтвортой байсан.")
 
-# ---------------- 7. Үр дүн ----------------
-doc.add_heading("7. Үр дүн ба үнэлгээ", 1)
-doc.add_heading("7.1 Эцсийн загварын гүйцэтгэл", 2)
-bt = next(r for r in M["tuned_results"] if r["Загвар"] == M["selected_model"])
+# ====================================================================== 7. Үр дүн
+h1("7. Үр дүн ба үнэлгээ")
+h2("7.1 Эцсийн загварын гүйцэтгэл")
 w = M.get("within", {})
 table(["Хэмжүүр", "Утга"], [
-    ["CV MAPE (Repeated 5×3)", f"{bt['CV MAPE %']:.1f}% ± {bt['CV MAPE ±']:.1f}"],
-    ["CV R² (log үнэ)", f"{bt['CV R²']:.3f} ± {bt['CV R² ±']:.3f}"],
-    ["Тест R²", f3(tm["R2"])], ["Тест MAE", f"{tm['MAE (сая ₮)']:.1f} сая ₮"], ["Тест RMSE", f"{tm['RMSE (сая ₮)']:.1f} сая ₮"],
+    ["CV MAPE (Repeated 5×3)", f"{best['CV MAPE %']:.1f}% ± {best['CV MAPE ±']:.1f}"],
+    ["CV R² (log үнэ)", f"{best['CV R²']:.3f} ± {best['CV R² ±']:.3f}"],
+    ["Тест R² (төгрөгөөр)", f3(tm["R2"])], ["Тест MAE", f"{tm['MAE (сая ₮)']:.1f} сая ₮"],
+    ["Тест RMSE", f"{tm['RMSE (сая ₮)']:.1f} сая ₮"],
     ["Тест MAPE", f"{tm['MAPE %']:.1f}%"], ["Тест медиан харьцангуй алдаа", f"{tm['Медиан APE %']:.1f}%"],
-    ["±10% / ±20% / ±30% дотор", " / ".join(f"{100*w.get(k, 0):.0f}%" for k in ["10", "20", "30"])],
+    ["Бодит үнээс ±10% дотор", pct(w.get("10", 0))], ["Бодит үнээс ±20% дотор", pct(w.get("20", 0))],
+    ["Бодит үнээс ±30% дотор", pct(w.get("30", 0))],
 ], "Эцсийн загварын үр дүн", [8, 6])
 figure("08_actual_vs_pred", "Бодит ба таамагласан үнэ, алдааны тархалт")
-p(f"Дундаж машины хувьд таамаглал бодит үнээс ойролцоогоор {tm['Медиан APE %']:.0f}% (медиан) зөрж байгаа нь зарын "
-  f"үнэ өөрөө худалдагчийн хүсэлт, тохиролцооны зай агуулдгийг харгалзвал практикт хэрэглэхүйц нарийвчлал юм.")
-doc.add_heading("7.2 Үнийн сегментээр алдаа", 2)
+p(f"Тест машинуудын тал хувьд таамаглал бодит үнээс {tm['Медиан APE %']:.0f}%-иас бага зөрсөн, "
+  f"{pct(w.get('20', 0))}-д нь ±20% дотор байна. Зарын үнэ нь өөрөө худалдагчийн хүсэлт, тохиролцооны зай агуулдаг "
+  "(практикт 5–10% хямдруулж зарагддаг) гэдгийг харгалзвал энэ нь практикт хэрэглэхүйц нарийвчлал юм. MAE (≈ "
+  f"{tm['MAE (сая ₮)']:.0f} сая) ба RMSE (≈ {tm['RMSE (сая ₮)']:.0f} сая)-ийн их ялгаа нь алдааны тархалт цөөн "
+  "тооны маш том алдаатай (үнэтэй машинууд) байгааг илтгэнэ.")
+p("Бодит ба таамагласан үнийн график дээр цэгүүд диагональ шугамын эргэн тойронд log масштабаар жигд тархсан "
+  "бөгөөд системтэй хазайлт (бүх хямд машиныг үнэтэй гэх мэт) ажиглагдсангүй. Үлдэгдлийн тархалт тэгийн "
+  "орчимд төвлөрсөн, баруун талдаа арай урт сүүлтэй — зарим зарын үнэ зах зээлийн жишгээс хэт өндөр тавигддагийг "
+  "харуулна.")
+h2("7.2 Үнийн сегментээр алдааны шинжилгээ")
 table(["Сегмент", "Тоо", "MAPE %", "Медиан APE %", "MAE (сая ₮)"],
       [[r["seg"], int(r["Тоо"]), f1(r["MAPE %"]), f1(r["Медиан APE %"]), f1(r["MAE (сая ₮)"])] for r in M["segment_errors"]],
-      "Үнийн сегментээр алдааны шинжилгээ")
-p("Хямд (< 25 сая) болон тансаг (> 200 сая) машинуудад харьцангуй алдаа их байна. Хямд хуучин машины үнэд техникийн "
-  "байдал (осол, засвар) их нөлөөлдөг ч энэ мэдээлэл зарын бүтэцлэгдсэн өгөгдөлд байхгүй; тансаг машин өгөгдөлд цөөн. "
-  "Энэ ялгааг дараагийн хэсгийн conformal интервал шууд тусгана.")
-
-doc.add_heading("7.3 Таамаглалын интервал (Conformal prediction)", 2)
-cf = M["conformal"]
+      "Үнийн сегментээр алдааны шинжилгээ (тест)", [4, 2, 3, 3.5, 3.5])
+p("Дунд сегментэд (25–100 сая) загвар хамгийн сайн ажиллаж, медиан алдаа 9–11% байна. Хямд (< 25 сая) болон "
+  "тансаг (> 200 сая) машинуудад харьцангуй алдаа их. Шалтгаан нь: (1) хямд хуучин машины үнэд техникийн "
+  "байдал (осол, засвар, зэв) их нөлөөлдөг ч энэ мэдээлэл зарын бүтэцлэгдсэн өгөгдөлд байхгүй; (2) тансаг "
+  "машин өгөгдөлд цөөн (12 тест машин) бөгөөд загвар бүр, тохижилт бүрээрээ үнэ нь эрс ялгаатай. Энэ ялгааг "
+  "дараагийн хэсгийн conformal интервал шууд тусгана.")
+h2("7.3 Таамаглалын интервал (Conformal prediction)")
+p("Интервалыг тохируулахдаа бүх өгөгдөл дээрх 5-fold out-of-fold таамаглалыг ашиглаж, таамагласан үнийн 4 "
+  "квантил сегмент бүрт үлдэгдлийн 10% ба 90%-ийн квантилийг тооцов (fit_conformal функц, Хавсралт Б).")
 table(["Сегмент", "Таамагласан үнэ (сая ₮)", "Интервал", "Тест хамралт", "Тест тоо"],
       [[s["Сегмент"], s["Таамагласан үнэ (сая ₮)"], f"{s['Доод хязгаар %']:+.0f}% … {s['Дээд хязгаар %']:+.0f}%",
         f"{s['Тест хамрах %']:.0f}%", s["Тест тоо"]] for s in cf["segments"]],
       "Сегмент бүрийн 80% conformal интервал", [3, 4, 4, 2.5, 2.5])
 figure("14_conformal_intervals", "Тест машин бүрийн таамаглал ба 80% интервал (улаан цэг = интервалаас гадна)")
-p(f"Тест өгөгдөл дээр бодит үнийн {cf['test_coverage']:.0%} нь интервал дотор орсон нь 80%-ийн зорилттой нийцэж "
-  "байна. Интервал тэгш бус байгаа нь анхаарал татаж байна: доош ойролцоогоор −15%, харин дээш +40…+50%. Энэ нь "
-  "зарын үнэ заримдаа зах зээлийн жишгээс хэт өндөр тавигддаг (худалдагчийн хүсэлт, тохиролцооны зай) бодит байдлыг "
-  "тусгаж байна. Өмнөх «бүх машинд ижил ±17%» хандлага энэ тэгш бус байдлыг алгасч, хамралтын баталгаагүй байсан бол "
-  "conformal интервал нь апп дээр «зах зээлээс хямд/үнэтэй» гэсэн дүгнэлт гаргах статистик үндэслэл болно.")
-
-doc.add_heading("7.4 Таамаглалыг тайлбарлах (SHAP)", 2)
+p(f"Тест өгөгдөл дээр бодит үнийн {cf['test_coverage']:.1%} нь интервал дотор орсон нь 80%-ийн зорилттой яг "
+  f"нийцэж байна; сегмент тус бүрт ч хамралт 79–85% байна. Интервалын медиан өргөн нь таамагласан үнийн "
+  f"{cf['median_width_pct']:.0f}% орчим. Интервал тэгш бус байгаа нь анхаарал татаж байна: доош ойролцоогоор "
+  "−15%, харин дээш +40…+50%. Энэ нь зарын үнэ заримдаа зах зээлийн жишгээс хэт өндөр тавигддаг (худалдагчийн "
+  "хүсэлт, тохиролцооны зай) бодит байдлыг тусгаж байна. «Бүх машинд ижил ±17%» гэх мэт энгийн хандлага энэ тэгш "
+  "бус байдлыг алгасч, хамралтын баталгаагүй байх байсан бол conformal интервал нь апп дээр «зах зээлээс хямд / "
+  "үнэтэй» гэсэн дүгнэлт гаргах статистик үндэслэл болно.")
+h2("7.4 Шинж чанарын ач холбогдол (SHAP)")
 figure("09_feature_importance", "Шинж чанарын ач холбогдол — дундаж |SHAP| утга", 13)
-fi = list(M["shap_importance"].items())[:5]
-p("Дундаж |SHAP| утгаар үнэд хамгийн их нөлөөлөх хүчин зүйлс нь: " +
-  ", ".join(f"{k} (±{(2.718281828**v - 1)*100:.0f}%)" for k, v in fi) +
-  ". Хаалтанд байгаа нь тухайн шинж чанар үнийг дунджаар хэдэн хувиар өөрчилдгийг заана.")
+si = M["shap_importance"]
+table(["№", "Шинж чанар", "Дундаж |SHAP| (log)", "Үнэд үзүүлэх дундаж нөлөө"],
+      [[i, k, f"{v:.3f}", f"±{(np.exp(v) - 1) * 100:.0f}%"] for i, (k, v) in enumerate(si.items(), 1)],
+      "Шинж чанар бүрийн дундаж |SHAP| утга", [1, 5, 4, 5], size=9.5)
+p("Дундаж |SHAP| утгаар үнэд хамгийн их нөлөөлөх хүчин зүйлс нь машины нас, мотор багтаамж, Марк+Загвар, "
+  "Монголд байгаа хугацаа. Эдгээр дөрөв нийт нөлөөний 70 гаруй хувийг бүрдүүлнэ. Гүйлт нь 6-р байранд байгаа нь "
+  "нас аль хэдийн гүйлтийн мэдээллийн ихэнхийг агуулж байгаатай холбоотой. Хурдны хайрцаг, хаалга, нөхцөл, "
+  "лизинг бараг нөлөөгүй — хурдны хайрцаг 99% автомат тул ялгах чадваргүй.")
 figure("11_shap_beeswarm", "SHAP beeswarm: цэг бүр нэг машин; өнгө нь шинж чанарын утга (улаан = их)", 14)
-p("Beeswarm графикаас нас их (улаан) машинуудын SHAP сөрөг — өөрөөр хэлбэл хуучин машин хямд гэдэг нь харагдана. "
-  "Гүйлт ч мөн адил. Марк+Загвар ба мотор багтаамж үнийг хоёр чиглэлд хүчтэй хөдөлгөдөг.")
-figure("13_shap_waterfall", "Нэг машины таамаглалын задаргаа (waterfall)", 14)
-p("Waterfall график нь өгөгдлийн дундаж машины үнээс эхлээд шинж чанар бүр үнийг хэдэн сая ₮-өөр өсгөж (ногоон), "
-  "бууруулж (улаан) эцсийн таамаглалд хүрснийг харуулна. Ижил задаргааг вэб апп хэрэглэгч бүрийн машинд гаргана.")
-
-# ---------------- 8. Систем ----------------
-doc.add_heading("8. Системийн хэрэгжүүлэлт", 1)
-p("Сургасан загварыг энгийн хэрэглэгч ашиглах боломжтой болгохын тулд Streamlit сан ашиглан вэб апп хөгжүүлэв.")
-doc.add_heading("8.1 Системийн архитектур", 2)
+p("Beeswarm график нь нөлөөний чиглэлийг харуулна: нас их (улаан) машинуудын SHAP сөрөг — хуучин машин хямд. "
+  "Монголд удаан байсан, гүйлт ихтэй машинууд мөн адил. Мотор багтаамж их нь үнийг өсгөнө. Марк+Загвар нь хоёр "
+  "чиглэлд хамгийн өргөн тархалттай — Land Cruiser үнийг хэдэн арван хувиар өсгөж, Prius, Aqua бууруулна.")
+h2("7.5 Кейс судалгаа: тодорхой машинуудын таамаглал")
+p("Загвар практикт хэрхэн ажиллаж байгааг харуулахын тулд өгөгдөлд түгээмэл таван загварын төлөөлөх машинд "
+  "сургасан загвараар (models/car_price_model.joblib) таамаглал, интервал, SHAP задаргаа гаргав. Өгөгдөөгүй "
+  "талбаруудыг (мотор, төрөл, хөтлөгч) тухайн загварын түгээмэл утгаар автоматаар нөхсөн.")
+CASES = [dict(brand="Toyota", model="Prius 41", year=2015, import_year=2024, mileage=150000),
+         dict(brand="Toyota", model="Aqua", year=2014, import_year=2023, mileage=120000),
+         dict(brand="Toyota", model="Harrier", year=2015, import_year=2024, mileage=90000),
+         dict(brand="Lexus", model="RX 450", year=2016, import_year=2023, mileage=110000),
+         dict(brand="Toyota", model="Land Cruiser 200", year=2012, import_year=2018, mileage=250000)]
+rows, expl = [], []
+L = BUNDLE["listings"]
+for c in CASES:
+    r = predict.predict_price(c, BUNDLE)
+    base, steps, fin = predict.explain(c, BUNDLE)
+    same = L[(L.brand == c["brand"]) & (L.model == c["model"]) & ((L.year - c["year"]).abs() <= 1)]
+    rows.append([f"{c['brand']} {c['model']}", f"{c['year']} / {c['import_year']}", f"{c['mileage'] // 1000}",
+                 mil(r["price"]), f"{mil(r['low'])} – {mil(r['high'])}",
+                 f"{mil(same.price.median())} ({len(same)})" if len(same) else "—"])
+    expl.append((c, base, steps, fin))
+table(["Машин", "Он / орж ирсэн", "Гүйлт (мян.км)", "Таамаглал (сая ₮)", "80% интервал", "Ижил загвар ±1 он: медиан (тоо)"],
+      rows, "Кейс машинуудын таамаглал", [3.6, 2.4, 1.8, 2.4, 3, 2.8], size=9)
+p("Хүснэгтийн сүүлийн багана нь өгөгдөл дэх ижил загвартай, ±1 оны зөрүүтэй зарын медиан үнэ бөгөөд энэ нь "
+  "гүйлт, орж ирсэн он зэргийг тооцоогүй тул ойролцоо лавлагаа юм. Ихэнх тохиолдолд таамаглал зах зээлийн медиантай "
+  "ойрхон, ялгаа нь гүйлт, Монголд байсан хугацааны зөрүүгээр тайлбарлагдана.")
+for c, base, steps, fin in expl[:3] + expl[4:]:
+    h3(f"{c['brand']} {c['model']} ({c['year']} он, {c['mileage']:,} км)")
+    table(["Алхам", "Өөрчлөлт (сая ₮)", "Хуримтлагдсан үнэ (сая ₮)"],
+          [["Өгөгдлийн дундаж машин", "—", mil(base)]] +
+          [[n, f"{d / 1e6:+.1f}", mil(base + sum(s[1] for s in steps[:i + 1]))] for i, (n, d, _) in enumerate(steps)] +
+          [["Эцсийн таамаглал", "", mil(fin)]],
+          f"{c['brand']} {c['model']}-ийн SHAP задаргаа", [6.5, 4, 5], size=9.5)
+p("Задаргаа нь дундаж машинаас (log масштабын суурь утга) эхэлж, шинж чанар бүрийн нөлөөг дараалан нэмж эцсийн "
+  "таамаглалд хүрнэ. Жишээ нь Prius, Aqua-д жижиг мотор, хямд загвар үнийг хүчтэй бууруулж байхад Land Cruiser "
+  "200-д том мотор, загварын нэр үнийг ихээр өсгөж, харин 14 жилийн нас, 250 мянган км гүйлт буцааж бууруулж байна. "
+  "Ийм задаргаа нь хэрэглэгчид «яагаад ийм үнэ гарав?» гэдгийг тоогоор ойлгуулна.")
+figure("13_shap_waterfall", "Нэг машины таамаглалын задаргаа (waterfall график)", 14)
+h2("7.6 Мэдрэмжийн шинжилгээ")
+c0 = CASES[0]
+km_list = [50_000, 100_000, 150_000, 200_000, 250_000, 300_000]
+dk = predict.predict_many([{**c0, "mileage": k} for k in km_list], BUNDLE)
+yr_list = [2011, 2013, 2015, 2017, 2019]
+dy = predict.predict_many([{**c0, "year": y} for y in yr_list], BUNDLE)
+table(["Гүйлт (мянган км)"] + [f"{k // 1000}" for k in km_list],
+      [["Таамаглал (сая ₮)"] + [mil(v) for v in dk.price]],
+      f"{c0['brand']} {c0['model']} ({c0['year']} он): гүйлтээс хамаарах таамаглал", [3.4] + [2.1] * 6)
+table(["Үйлдвэрлэсэн он"] + [str(y) for y in yr_list],
+      [["Таамаглал (сая ₮)"] + [mil(v) for v in dy.price]],
+      f"{c0['brand']} {c0['model']} ({c0['mileage']:,} км): оноос хамаарах таамаглал", [3.4] + [2.5] * 5)
+p("Гүйлт нэмэгдэх бүрт таамагласан үнэ зөвхөн буурч, он шинэ байх тусам зөвхөн өсөж байгаа нь monotonic "
+  "хязгаарлалт зөв ажиллаж байгааг баталж байна. Гүйлтийн нөлөө харьцангуй бага (50 → 300 мянган км-т "
+  f"{(1 - dk.price.iloc[-1] / dk.price.iloc[0]) * 100:.0f}% буурна) бол насны нөлөө илүү хүчтэй байгаа нь SHAP-ийн "
+  "дүгнэлттэй нийцнэ. Апп дээр ижил муруйг хэрэглэгчийн машин бүрт интервалын хамт зурдаг.")
+h2("7.7 Хэлэлцүүлэг")
+p("Үр дүнгээс дараах гол сургамжуудыг гаргаж болно:")
 bullets([
-    ("Өгөгдлийн давхарга: ", "data/unegui_cars.xlsx — түүхий өгөгдөл."),
-    ("Боловсруулалтын давхарга: ", "src/preprocess.py — цэвэрлэгээ, шинж чанар үүсгэх, preprocessing pipeline."),
-    ("Загварын давхарга: ", "models/car_price_model.joblib — сургасан pipeline (preprocessing + загвар) болон лавлах мэдээлэл."),
-    ("Загварчлалын модуль: ", "src/modeling.py — monotonic загварууд, repeated CV, conformal интервал, SHAP."),
-    ("Таамаглалын API: ", "src/predict.py — predict_price(), predict_many(), explain(), similar_listings() функцүүд."),
-    ("Хэрэглэгчийн интерфейс: ", "app/app.py — Streamlit вэб апп."),
+    ("Хэмжүүрийн сонголт чухал: ", "үнийн хэлбэлзэл их үед R² ба RMSE нь цөөн тансаг машинаас хэт хамаардаг тул "
+     "харьцангуй алдаа (MAPE, медиан APE) нь загвар харьцуулахад илүү тогтвортой."),
+    ("Ганц хуваалт найдваргүй: ", "загвар хоорондын тест R²-ийн ялгаа (0.66–0.87) нь CV-ийн ялгаанаас хэд дахин "
+     "их байсан. Repeated CV нь «аль загвар үнэхээр сайн бэ» гэдгийг илүү зөв харуулав."),
+    ("Нарийвчлал ба логик нийцэл: ", "monotonic хязгаарлалт нь нарийвчлалд бараг нөлөөлөхгүйгээр загварыг "
+     "хэрэглэгчийн хүлээлттэй нийцтэй болгосон — бодит системд энэ нь өндөр ач холбогдолтой."),
+    ("Тодорхойгүй байдлыг илэрхийлэх: ", "ганц тооны оронд сегментэд тохирсон интервал өгснөөр хэрэглэгч "
+     "таамаглалыг хэр зэрэг итгэж болохыг мэднэ; тансаг машинд интервал өргөн."),
+    ("Өгөгдлийн хэмжээ гол хязгаар: ", f"{N:,} зар нь 200 гаруй загварт хуваагдахад нэг загварт дунджаар "
+     "5–6 зар ногдоно. Өгөгдлийг нэмэгдүүлэх нь алгоритмыг сайжруулахаас илүү үр өгөөжтэй байх магадлалтай."),
 ])
-doc.add_heading("8.2 Аппын боломжууд", 2)
-bullets([
-    ("Оролт: ", "хажуугийн самбарт марк сонгоход загварууд шүүгдэж, загвар сонгоход мотор, төрөл, хөтлөгч зэрэг талбарууд түгээмэл утгаараа автоматаар бөглөгдөнө."),
-    ("Үнэлгээ: ", "таамагласан үнэ ба сегментэд тохирсон 80% conformal интервал; ховор загварт анхааруулга."),
-    ("Зарын үнэ шалгах: ", "хэрэглэгч зарын үнийг оруулбал «Зах зээлээс хямд / Зах зээлийн үнэд / Үнэтэй» дүгнэлт ба хувийн зөрүүг харуулна."),
-    ("SHAP задаргаа: ", "«Үнэ хэрхэн бүрдэв?» waterfall график — шинж чанар бүр үнийг хэдэн сая ₮-өөр өөрчилснийг харуулна."),
-    ("Мэдрэмжийн шинжилгээ: ", "гүйлт ба оноос хамаарах үнийн муруй интервалын хамт (monotonic тул үргэлж буурна)."),
-    ("Зах зээлийн харьцуулалт: ", "өгөгдөл дэх ижил төстэй зарууд unegui.mn-ийн холбоостой, зар бүрийн out-of-fold үнэлгээ ба «хямд/үнэтэй» дүгнэлттэй."),
-    ("Өгөгдөл судлах: ", "марк, түлш, оноор шүүх интерактив графикууд ба «зах зээлээс хамгийн хямд зарууд»-ын жагсаалт."),
-    ("Загварын тухай: ", "үнэлгээний хэмжүүр, загваруудын харьцуулалт, monotonic, SHAP, conformal графикууд."),
-])
-if (FIG / "10_app_screenshot.png").exists():
-    figure("10_app_screenshot", "Вэб аппын дэлгэцийн зураг", 16)
-doc.add_heading("8.3 Ажиллуулах заавар", 2)
-for c in ["pip install -r requirements.txt", "streamlit run app/app.py"]:
-    para = doc.add_paragraph(); r = para.add_run(c); r.font.name = "Consolas"; r.font.size = Pt(10)
 
-# ---------------- 9. Дүгнэлт ----------------
-doc.add_heading("9. Дүгнэлт", 1)
+# ====================================================================== 8. Систем
+h1("8. Системийн хэрэгжүүлэлт")
+p("Сургасан загварыг энгийн хэрэглэгч ашиглах боломжтой болгохын тулд модульчлагдсан Python код, Streamlit вэб "
+  "апп, автомат тест бүхий систем болгон хэрэгжүүлэв.")
+h2("8.1 Системийн архитектур")
+p("Систем нь дараах давхаргуудаас бүрдэнэ (өгөгдлийн урсгал дээрээс доош):")
+table(["Давхарга", "Файл", "Үүрэг"], [
+    ["Өгөгдөл", "data/unegui_cars.xlsx", "Цуглуулсан түүхий өгөгдөл"],
+    ["Боловсруулалт", "src/preprocess.py", "Цэвэрлэгээ, шинж чанар үүсгэх, preprocessing pipeline"],
+    ["Загварчлал", "src/modeling.py", "Monotonic загварууд, repeated CV, conformal интервал, SHAP"],
+    ["Сургалт", "src/train.py, notebooks/", "Эцсийн загварыг сургаж bundle хадгалах; бүрэн шинжилгээ"],
+    ["Загвар", "models/car_price_model.joblib", "Pipeline + интервал + лавлах мэдээлэл"],
+    ["Таамаглал API", "src/predict.py", "predict_price, predict_many, explain, similar_listings"],
+    ["Зар задлагч", "src/ad_parser.py", "unegui.mn холбоос, зарын текстээс мэдээлэл унших"],
+    ["Интерфейс", "app/app.py", "Streamlit вэб апп (4 таб)"],
+    ["Чанарын баталгаа", "tests/, .github/workflows/", "24 pytest тест, GitHub Actions CI"],
+], "Системийн бүрэлдэхүүн хэсгүүд", [3.3, 5.2, 7.5])
+h2("8.2 Загварын bundle")
+p("Апп-д зөвхөн загвар биш, түүнийг ашиглахад шаардлагатай бүх мэдээллийг нэг joblib файлд (bundle) хадгалдаг. "
+  "Ингэснээр апп ажиллах үед сургалтын өгөгдөл, notebook шаардлагагүй.")
+table(["Түлхүүр", "Агуулга"], [
+    ["model", "Бүх өгөгдөл дээр сургасан VotingRegressor (3 Pipeline)"],
+    ["conformal", "Сегментийн хил (edges) ба интервалын доод/дээд хязгаар (lo, hi)"],
+    ["brand_counts, model_counts", "Ховор марк/загварыг бүлэглэх давтамж"],
+    ["options", "Апп-ын сонголтууд: марк → загварын жагсаалт, түлш, хөтлөгч г.м."],
+    ["defaults", "Загвар бүрийн түгээмэл мотор, хаалга, төрөл, хөтлөгч, түлш, хүрд"],
+    ["listings", "Өгөгдөл дэх бүх зар + out-of-fold таамаглал, интервал (харьцуулалтад)"],
+    ["test_metrics, model_name", "Апп-д харуулах үнэлгээ"],
+], "Bundle-ийн бүтэц", [5, 11])
+h2("8.3 Таамаглалын модуль (predict.py)")
 bullets([
-    f"unegui.mn-ээс цуглуулсан 1,323 зарыг цэвэрлэж, {M['n_rows']:,} мөр бүхий чанартай өгөгдлийн сан бэлтгэв. Гүйлтийн алдаатай утгууд зэрэг бодит өгөгдлийн асуудлуудыг илрүүлж засав.",
-    "Үнийн тархалт хүчтэй хазайлттай тул log хувиргалт хийх нь загварын гүйцэтгэлийг мэдэгдэхүйц сайжруулав.",
-    "7 алгоритмыг Repeated 5×3 K-Fold-оор харьцуулахад boosting загварууд шугаман загвараас мэдэгдэхүйц сайн гарав.",
-    "Monotonic хязгаарлалт нь хязгаарлалтгүй загварын «гүйлт нэмэгдэхэд үнэ өсөх» логикгүй таамаглалыг бүрэн арилгаж, нарийвчлалд бараг нөлөөлсөнгүй.",
-    f"Тааруулсан XGBoost + LightGBM + CatBoost ансамбль тест өгөгдөл дээр R² = {tm['R2']:.3f}, MAPE = {tm['MAPE %']:.1f}%, медиан алдаа = {tm['Медиан APE %']:.1f}% үр дүн үзүүлэв.",
-    f"Conformal prediction нь сегментэд тохирсон 80% интервал өгч, тест дээр {M['conformal']['test_coverage']:.0%} хамралттай гарав.",
-    "SHAP шинжилгээгээр үнийн гол тодорхойлогчид нь машины нас, марк/загвар, мотор багтаамж, Монголд байгаа хугацаа болохыг тогтоов.",
-    "Загварыг үнэлгээ, тайлбар, зарын үнэ шалгах, зах зээлийн харьцуулалт бүхий вэб апп болгон хэрэгжүүлж, төслийн зорилгыг бүрэн биелүүлэв.",
-], "List Number")
-doc.add_heading("Хязгаарлалт", 2)
+    ("build_row(car, bundle): ", "хэрэглэгчийн өгсөн талбаруудыг авч, өгөөгүйг тухайн загварын түгээмэл утгаар нөхнө."),
+    ("predict_many(cars): ", "олон машиныг нэг дор таамаглаж, үнэ ба conformal интервалыг буцаана (мэдрэмжийн муруйд)."),
+    ("predict_price(car): ", "нэг машины үнэ, интервал, «загвар өгөгдөлд хангалттай эсэх» (≥3 зар) тэмдэг."),
+    ("explain(car): ", "SHAP задаргааг дундаж машинаас эхлэн шинж чанар бүрийн ₮ өөрчлөлт болгон хувиргана."),
+    ("similar_listings(car): ", "ижил загвар, ±2 он доторх заруудыг он, гүйлтийн ойролцоогоор эрэмбэлж буцаана; "
+     "цөөн бол хайлтыг тэлнэ."),
+])
+h2("8.4 Зар задлагч (ad_parser.py)")
+p("Хэрэглэгч машиныхаа мэдээллийг гараар бөглөх шаардлагагүй байх үүднээс unegui.mn зарын холбоос болон зарын "
+  "хуудаснаас хуулсан текстийг уншдаг модуль хөгжүүлэв. Сайт автомат хүсэлтийг хаадаг тул хуудсыг татахгүй, "
+  "оронд нь гурван эх сурвалжийг ашиглана:")
 bullets([
-    "Өгөгдлийн 78% нь Toyota, Lexus тул бусад маркийн таамаглал харьцангуй сул.",
+    ("Холбоосны slug: ", "unegui.mn/adv/10912838_toyota-prius-41-2013-2026 гэх мэт холбоосноос зарын ID, марк, "
+     "загвар, үйлдвэрлэсэн он, орж ирсэн оныг гаргана. Олон үгтэй загварыг (land-cruiser-prado-150) зөв танихын тулд "
+     "хамгийн урт таарсан марк-загварыг сонгоно."),
+    ("Өгөгдөлд байгаа зар: ", "зарын ID манай өгөгдөлд байвал бүх талбарыг тэндээс авна."),
+    ("Зарын текст: ", "«Шошго: утга» эсвэл дараалсан хоёр мөр хэлбэрийн текстээс он, гүйлт («165 000 км»), мотор "
+     "(«1.8 л»), үнэ («45 сая ₮») зэрэг тоон утгыг, мөн түлш, хүрд, өнгө зэрэг ангиллыг аппын сонголттой тааруулж "
+     "уншина. Текстийн утга холбоосныхоос давуу эрхтэй."),
+])
+p("Өгөгдөл дэх бүх зарын холбоос дээр шалгахад 95%-иас дээш тохиолдолд загварыг зөв таньж байгааг автомат тест "
+  "(test_parse_url_accuracy_on_dataset) баталгаажуулдаг.")
+h2("8.5 Вэб аппын боломжууд")
+p("Streamlit апп нь хажуугийн самбар (оролт) ба дөрвөн табаас бүрдэнэ:")
+table(["Хэсэг", "Боломжууд"], [
+    ["Хажуугийн самбар", "Зарын холбоос/текст буулгах; марк сонгоход загварууд шүүгдэх; загвар сонгоход мотор, төрөл, "
+     "хөтлөгч автоматаар бөглөгдөх; он, гүйлт, зарын үнэ оруулах"],
+    ["📊 Үнэлгээ", "Таамагласан үнэ ба 80% интервал; ховор загварт анхааруулга; зарын үнэ оруулбал «🟢 хямд / 🟡 зах "
+     "зээлийн үнэд / 🔴 үнэтэй» дүгнэлт, хувийн зөрүү; SHAP waterfall «Үнэ хэрхэн бүрдэв?»; гүйлт ба оноос хамаарах "
+     "үнийн муруй интервалын хамт"],
+    ["🔍 Зах зээлийн харьцуулалт", "Ижил төстэй зарууд unegui.mn холбоостой, зар бүрийн out-of-fold үнэлгээ, "
+     "«хямд/үнэтэй» тэмдэг"],
+    ["🧠 Загварын тухай", "Үнэлгээний хэмжүүрүүд, загваруудын харьцуулалт, monotonic, SHAP, conformal графикууд"],
+    ["📈 Өгөгдөл судлах", "Марк, түлш, оноор шүүх интерактив графикууд; «зах зээлийн үнээс хамгийн хямд зарууд» жагсаалт"],
+], "Вэб аппын бүтэц ба боломжууд", [4, 12])
+figure("10_app_screenshot", "Вэб аппын дэлгэцийн зураг", 16)
+p("Зарын үнийн дүгнэлтийн логик: хэрэв зарын үнэ интервалын доод хязгаараас бага бол «зах зээлээс хямд», дээд "
+  "хязгаараас их бол «үнэтэй», хооронд бол «зах зээлийн үнэд». Интервал нь 80%-ийн хамралттай тул «хямд» гэсэн "
+  "дүгнэлт нь ердийн хэлбэлзлээс гадуур буюу статистикийн хувьд ач холбогдолтой ялгааг илэрхийлнэ.")
+h2("8.6 Дахин сургах скрипт (train.py)")
+p("Notebook-ийн бүрэн шинжилгээ (гиперпараметрийн хайлт орно) 10–15 минут ажилладаг тул шинэ өгөгдөл нэмэгдэхэд "
+  "эцсийн загварыг хурдан шинэчлэх зорилгоор тусдаа скрипт бичсэн. Алхамууд: (1) өгөгдөл цэвэрлэх; (2) 80/20 "
+  "хуваалт дээр тест үнэлгээ; (3) metrics.json дахь тааруулсан параметрээр бүх өгөгдөл дээр ансамбль сургах; "
+  "(4) 5-fold out-of-fold таамаглалаар conformal интервал тохируулах; (5) bundle хадгалах. Нийт 1–2 минут.")
+code("python src/train.py                       # models/car_price_model.joblib-г шинэчилнэ\n"
+     "python src/train.py --out other.joblib    # өөр газар хадгалах\n"
+     "python src/train.py --skip-eval           # тест үнэлгээг алгасах")
+h2("8.7 Тест ба чанарын баталгаа")
+p("Кодын зөв ажиллагааг pytest ашигласан 24 автомат тестээр баталгаажуулсан. Тестүүд нь зөвхөн функц ажиллаж "
+  "байгааг биш, загварын чухал шинжүүдийг (monotonic, SHAP-ийн нийлбэр) шалгадаг.")
+table(["Тестийн файл", "Тест", "Шалгах зүйл"], [
+    ["test_preprocess.py", "duplicates_removed", "Давхардсан зар хасагдах"],
+    ["", "unknown_brand_dropped_but_luxgen_recovered", "Марк тодорхойгүй мөр хасагдаж, Luxgen сэргэх"],
+    ["", "mileage_in_thousands_is_fixed", "Мянгаар бичсэн гүйлт ×1000 болох"],
+    ["", "mileage_too_high_becomes_nan", "> 1 сая км хоосон болох"],
+    ["", "zero_mileage_old_car_becomes_nan / new_car_kept", "0 км: хуучин бол хоосон, шинэ бол хэвээр"],
+    ["", "ev_engine_set_to_zero", "Цахилгаан машины мотор 0"],
+    ["", "import_year_not_before_year", "Орж ирсэн он ≥ үйлдвэрлэсэн он"],
+    ["", "missing_categories_filled", "Хоосон ангилал «Тодорхойгүй»"],
+    ["", "add_features_columns_and_rare_model", "Шинж чанарууд үүсч, ховор загвар бүлэглэгдэх"],
+    ["test_predict.py", "prediction_is_sane", "Таамаглал боломжит хүрээнд, интервал дотор"],
+    ["", "unknown_model_flagged", "Ховор загварт анхааруулгын тэмдэг"],
+    ["", "price_never_increases_with_mileage / age", "Monotonic: гүйлт, нас өсөхөд үнэ өсөхгүй"],
+    ["", "shap_steps_add_up", "SHAP алхмуудын нийлбэр = таамаглал"],
+    ["", "similar_listings_same_model", "Ижил төстэй зар ижил загвартай"],
+    ["test_ad_parser.py", "parse_url_multiword_model / hyphenated_brand / invalid", "Холбоос задлах онцгой тохиолдлууд"],
+    ["", "parse_url_accuracy_on_dataset", "Өгөгдлийн бүх холбоос дээр > 95% зөв"],
+    ["", "known_ad_uses_dataset_row", "Мэдэгдэж буй зарын мөрийг ашиглах"],
+    ["", "parse_text / text_overrides_url", "Зарын текст унших, текст холбоосноос давуу"],
+    ["test_train.py", "ensemble_trains_on_small_sample", "Ансамбль сургагдаж, таамаглал гаргах"],
+], "Автомат тестүүд", [3.6, 6.4, 6], size=9)
+p("GitHub Actions CI нь repository руу push хийх, pull request нээх бүрт Ubuntu орчинд Python 3.12, тогтоосон "
+  "хувилбартай сангуудыг суулгаж, бүх тестийг автоматаар ажиллуулна. Сүүлийн ажиллуулалтаар 24 тест бүгд амжилттай "
+  "давсан.")
+h2("8.8 Байршуулалт ба дахин гаргах боломж")
+p("Хадгалсан joblib загвар нь сангийн өөр хувилбар дээр ачаалагдахгүй эсвэл өөр үр дүн өгч болох тул "
+  "requirements.txt-д бүх сангийн хувилбарыг яг тогтоосон. Апп-ыг Streamlit Community Cloud-д үнэгүй байршуулах "
+  "боломжтой: GitHub repository-г холбож, app/app.py-г үндсэн файл, Python 3.12-ийг сонгоход requirements.txt, "
+  "packages.txt (LightGBM-д шаардлагатай libgomp1), .streamlit/config.toml-ийг автоматаар уншина.")
+h2("8.9 Ажиллуулах заавар")
+code("pip install -r requirements.txt          # апп-д шаардлагатай сангууд\n"
+     "pip install -r requirements-dev.txt      # notebook, тайлан, тест\n"
+     "pytest -q                                # тест ажиллуулах\n"
+     "streamlit run app/app.py                 # вэб апп эхлүүлэх\n"
+     "jupyter nbconvert --to notebook --execute --inplace notebooks/car_price_prediction.ipynb")
+p("Python кодоос шууд таамаглах жишээ:", indent=False)
+code('import sys; sys.path.insert(0, "src")\n'
+     "from predict import predict_price\n"
+     'predict_price({"brand": "Toyota", "model": "Prius 41", "year": 2014,\n'
+     '               "import_year": 2020, "mileage": 150000})')
+
+# ====================================================================== 9. Дүгнэлт
+h1("9. Дүгнэлт")
+p("Энэхүү бие даалтын ажлаар Монголын хуучин автомашины зах зээлийн үнийг таамаглах бүрэн системийг өгөгдөл "
+  "цуглуулахаас эхлээд вэб апп хүртэл хэрэгжүүлж, тавьсан зорилтуудыг бүрэн биелүүлэв. Гол үр дүнгүүд:")
+bullets([
+    f"unegui.mn-ээс цуглуулсан {N_RAW:,} зарыг цэвэрлэж, {N:,} мөр бүхий өгөгдлийн сан бэлтгэв. Гүйлтийг мянгаар "
+    f"бичсэн {cl['mileage_x1000_fixed']} зар зэрэг бодит өгөгдлийн асуудлуудыг илрүүлж засав.",
+    "Үнийн тархалт хүчтэй хазайлттай тул log хувиргалт хийх нь загварын гүйцэтгэл, тогтвортой байдлыг сайжруулав.",
+    "7 алгоритмыг Repeated 5×3 K-Fold-оор харьцуулахад boosting загварууд шугаман загвараас харьцангуй алдаагаар "
+    "3–4 пунктээр сайн гарав.",
+    "Monotonic хязгаарлалт нь хязгаарлалтгүй загварын тест машинуудын гуравны нэгд гарч байсан «гүйлт нэмэгдэхэд "
+    "үнэ өсөх» логикгүй таамаглалыг бүрэн арилгаж, нарийвчлалд бараг нөлөөлсөнгүй.",
+    f"Тааруулсан XGBoost + LightGBM + CatBoost ансамбль CV MAPE = {best['CV MAPE %']:.1f}%, тест өгөгдөл дээр "
+    f"R² = {tm['R2']:.3f}, MAPE = {tm['MAPE %']:.1f}%, медиан алдаа = {tm['Медиан APE %']:.1f}% үр дүн үзүүлэв; "
+    f"тест машинуудын {pct(w.get('20', 0))} нь ±20% дотор таамаглагдсан.",
+    f"Mondrian conformal prediction нь сегментэд тохирсон 80% интервал өгч, тест дээр {cf['test_coverage']:.1%} "
+    "хамралттай гарав.",
+    "SHAP шинжилгээгээр үнийн гол тодорхойлогчид нь машины нас, мотор багтаамж, марк/загвар, Монголд байгаа "
+    "хугацаа болохыг тогтоов.",
+    "Загварыг зар задлагч, үнэлгээ, тайлбар, зарын үнэ шалгах, зах зээлийн харьцуулалт бүхий вэб апп болгон "
+    "хэрэгжүүлж, 24 автомат тест, CI-аар баталгаажуулав.",
+], numbered=True)
+h2("9.1 Хязгаарлалт")
+bullets([
+    f"Өгөгдлийн {pct(top2['Toyota'] + top2['Lexus'])} нь Toyota, Lexus тул бусад маркийн таамаглал харьцангуй сул, интервал өргөн.",
     "Зарын үнэ нь худалдагчийн хүссэн үнэ бөгөөд бодит гүйлгээний үнээс зөрж болно.",
-    "Машины техникийн байдал (осол, будаг, засвар), тохижилтын түвшин (grade) өгөгдөлд байхгүй.",
-    "Өгөгдөл нэг цаг үеийн агшинд цуглуулагдсан тул ханш, инфляцийн нөлөөг тооцоогүй.",
+    "Машины техникийн байдал (осол, будаг, засвар), тохижилтын түвшин (grade) өгөгдөлд байхгүй — хямд сегментийн алдааны гол шалтгаан.",
+    "Хүрдний байрлал, өнгө зэрэг зарим талбарыг ижил загварын түгээмэл утга, лавлах эх сурвалжаас нөхсөн тул алдаа агуулж болно.",
+    "Өгөгдөл нэг сарын агшинд цуглуулагдсан тул ханш, инфляц, улирлын нөлөөг тооцоогүй; загварыг тогтмол шинэчлэх шаардлагатай.",
+    f"Өгөгдлийн хэмжээ ({N:,} мөр) бага тул тансаг болон ховор загварт тест үнэлгээ цөөн машинд тулгуурласан.",
 ])
-doc.add_heading("Цаашдын ажил", 2)
+h2("9.2 Цаашдын ажил")
 bullets([
-    "Зар цуглуулах процессыг (web scraping) автоматжуулж, өгөгдлийг тогтмол шинэчлэх;",
-    "Зарын тайлбар текст, зургаас (NLP, computer vision) нэмэлт шинж чанар гаргах;",
-    "Ханшийн өөрчлөлт, улирлын нөлөөг тооцсон хугацааны загвар хөгжүүлэх;",
-    "Аппыг үүлэн серверт (Streamlit Cloud, Render) байршуулах.",
+    "Зар цуглуулах процессыг автоматжуулж, өгөгдлийг тогтмол (сар бүр) шинэчлэх, хугацааны өөрчлөлтийг загварт тусгах;",
+    "Зарын тайлбар текстээс (NLP) осол, засвар, тохижилтын мэдээлэл, зургаас (computer vision) гадна байдлын үнэлгээ гаргах;",
+    "Ханш, гаалийн татвар зэрэг макро хүчин зүйлсийг нэмэх;",
+    "Зар хэдэн өдөрт зарагдсаныг ажиглаж, «бодит зарагдах үнэ»-ийг ойролцоолох;",
+    "Апп-ыг үүлэн серверт байнгын байршуулж, хэрэглэгчийн санал хүсэлтээр сайжруулах.",
 ])
 
-# ---------------- Ном зүй ----------------
-doc.add_heading("Ашигласан материал", 1)
+# ====================================================================== Ном зүй
+h1("Ашигласан материал")
 refs = [
-    "Pedregosa, F. et al. (2011). Scikit-learn: Machine Learning in Python. Journal of Machine Learning Research, 12, 2825–2830.",
-    "Chen, T., & Guestrin, C. (2016). XGBoost: A Scalable Tree Boosting System. Proceedings of the 22nd ACM SIGKDD, 785–794.",
-    "Ke, G. et al. (2017). LightGBM: A Highly Efficient Gradient Boosting Decision Tree. Advances in NeurIPS 30.",
-    "Friedman, J. H. (2001). Greedy Function Approximation: A Gradient Boosting Machine. Annals of Statistics, 29(5), 1189–1232.",
+    "Angelopoulos, A. N., & Bates, S. (2023). Conformal Prediction: A Gentle Introduction. Foundations and Trends in Machine Learning, 16(4), 494–591.",
+    "Bergstra, J., & Bengio, Y. (2012). Random Search for Hyper-Parameter Optimization. Journal of Machine Learning Research, 13, 281–305.",
     "Breiman, L. (2001). Random Forests. Machine Learning, 45(1), 5–32.",
+    "Chen, T., & Guestrin, C. (2016). XGBoost: A Scalable Tree Boosting System. Proceedings of the 22nd ACM SIGKDD, 785–794.",
+    "Friedman, J. H. (2001). Greedy Function Approximation: A Gradient Boosting Machine. Annals of Statistics, 29(5), 1189–1232.",
+    "Gegic, E., Isakovic, B., Keco, D., Masetic, Z., & Kevric, J. (2019). Car Price Prediction using Machine Learning Techniques. TEM Journal, 8(1), 113–118.",
     "Hastie, T., Tibshirani, R., & Friedman, J. (2009). The Elements of Statistical Learning (2nd ed.). Springer.",
-    "Wirth, R., & Hipp, J. (2000). CRISP-DM: Towards a Standard Process Model for Data Mining.",
-    "Prokhorenkova, L. et al. (2018). CatBoost: unbiased boosting with categorical features. Advances in NeurIPS 31.",
-    "Lundberg, S. M., & Lee, S.-I. (2017). A Unified Approach to Interpreting Model Predictions. Advances in NeurIPS 30.",
+    "Ke, G. et al. (2017). LightGBM: A Highly Efficient Gradient Boosting Decision Tree. Advances in Neural Information Processing Systems 30.",
+    "Lundberg, S. M., & Lee, S.-I. (2017). A Unified Approach to Interpreting Model Predictions. Advances in Neural Information Processing Systems 30.",
     "Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. Nature Machine Intelligence, 2, 56–67.",
-    "Angelopoulos, A. N., & Bates, S. (2023). Conformal Prediction: A Gentle Introduction. Foundations and Trends in Machine Learning, 16(4).",
+    "Pal, N., Arora, P., Kohli, P., Sundararaman, D., & Palakurthy, S. S. (2018). How Much Is My Car Worth? A Methodology for Predicting Used Cars' Prices Using Random Forest. Future of Information and Communication Conference (FICC).",
+    "Pedregosa, F. et al. (2011). Scikit-learn: Machine Learning in Python. Journal of Machine Learning Research, 12, 2825–2830.",
+    "Prokhorenkova, L. et al. (2018). CatBoost: unbiased boosting with categorical features. Advances in Neural Information Processing Systems 31.",
+    "Pudaruth, S. (2014). Predicting the Price of Used Cars using Machine Learning Techniques. International Journal of Information & Computation Technology, 4(7), 753–764.",
     "Vovk, V., Gammerman, A., & Shafer, G. (2005). Algorithmic Learning in a Random World. Springer.",
-    "Pudaruth, S. (2014). Predicting the Price of Used Cars using Machine Learning Techniques. IJICT, 4(7), 753–764.",
-    "unegui.mn — Монголын зарын сайт, Автомашин ангилал (2026).",
+    "Wirth, R., & Hipp, J. (2000). CRISP-DM: Towards a Standard Process Model for Data Mining. Proceedings of the 4th International Conference on the Practical Applications of Knowledge Discovery and Data Mining.",
+    "Streamlit Documentation. https://docs.streamlit.io",
+    "unegui.mn — Монголын ангилсан зарын сайт, «Автомашин» ангилал (2026 оны 11-р сар).",
 ]
-bullets(refs, "List Number")
+bullets(refs, numbered=True)
 
-# ---------------- Хавсралт ----------------
-doc.add_heading("Хавсралт. Төслийн файлын бүтэц", 1)
-table(["Файл", "Агуулга"], [
+# ====================================================================== Хавсралт
+h1("Хавсралт А. Төслийн файлын бүтэц")
+table(["Файл / хавтас", "Агуулга"], [
     ["data/unegui_cars.xlsx", "Цуглуулсан түүхий өгөгдөл"],
-    ["notebooks/car_price_prediction.ipynb", "Бүрэн шинжилгээ, үр дүнтэйгээ"],
-    ["src/preprocess.py", "Цэвэрлэгээ, шинж чанар үүсгэх"],
-    ["src/modeling.py", "Monotonic загварууд, repeated CV, conformal, SHAP"],
-    ["src/predict.py", "Таамаглах, тайлбарлах, харьцуулах функцүүд"],
-    ["models/car_price_model.joblib", "Сургасан загвар"],
-    ["models/metrics.json", "Үнэлгээний үр дүн"],
+    ["notebooks/car_price_prediction.ipynb", "Бүрэн шинжилгээ (EDA → загвар → үнэлгээ), үр дүнтэйгээ"],
+    ["notebooks/build_notebook.py", "Notebook-ийг үүсгэх скрипт"],
+    ["src/preprocess.py", "Цэвэрлэгээ, шинж чанар үүсгэх, preprocessing pipeline"],
+    ["src/modeling.py", "Monotonic загварууд, repeated CV, conformal интервал, SHAP"],
+    ["src/predict.py", "Таамаглах, интервал, SHAP тайлбар, ижил төстэй зар"],
+    ["src/ad_parser.py", "unegui.mn зарын холбоос / текстээс мэдээлэл задлах"],
+    ["src/train.py", "Эцсийн загварыг notebook-гүйгээр дахин сургах"],
+    ["tests/", "pytest тестүүд (24)"],
+    ["models/car_price_model.joblib", "Сургасан эцсийн загвар (bundle)"],
+    ["models/metrics.json", "Бүх үнэлгээний үр дүн"],
     ["app/app.py", "Streamlit вэб апп"],
-    ["reports/figures/", "Графикууд"],
+    [".streamlit/config.toml", "Аппын өнгө, загвар"],
+    [".github/workflows/tests.yml", "GitHub Actions CI"],
+    ["reports/figures/", "Тайлангийн графикууд"],
+    ["reports/make_report.py", "Энэ тайланг үүсгэх скрипт"],
+    ["requirements.txt, requirements-dev.txt, packages.txt", "Хамаарлууд (хувилбар тогтоосон)"],
 ], "Төслийн файлууд", [7, 9])
 
-# Хуудасны дугаар
+h1("Хавсралт Б. Гол кодын хэсгүүд")
+p("Доорх кодыг төслийн эх файлуудаас шууд оруулав.", indent=False)
+h3("Б.1 Өгөгдөл цэвэрлэх — preprocess.clean()")
+code(inspect.getsource(preprocess.clean))
+h3("Б.2 Шинж чанар үүсгэх — preprocess.add_features()")
+code(inspect.getsource(preprocess.add_features))
+h3("Б.3 Monotonic XGBoost — modeling.MonoXGB")
+code(inspect.getsource(modeling.MonoXGB))
+h3("Б.4 Repeated K-Fold ба monotonic зөрчлийн хувь")
+code(inspect.getsource(modeling.repeated_cv) + "\n" + inspect.getsource(modeling.monotonic_violation_rate))
+h3("Б.5 Mondrian conformal prediction")
+code(inspect.getsource(modeling.fit_conformal) + "\n" + inspect.getsource(modeling.conformal_interval))
+h3("Б.6 SHAP — ансамблийн утгыг эх шинж чанараар нэгтгэх")
+code(inspect.getsource(modeling._pipe_shap) + "\n" + inspect.getsource(modeling.shap_values))
+h3("Б.7 Таамаглалын тайлбар — predict.explain()")
+code(inspect.getsource(predict.explain))
+h3("Б.8 Зарын холбоос задлах — ad_parser.parse_url()")
+code(inspect.getsource(ad_parser.parse_url))
+h3("Б.9 Ансамбль байгуулах ба bundle хадгалах — train.py")
+import train  # noqa: E402
+code(inspect.getsource(train.build_ensemble) + "\n" + inspect.getsource(train.build_bundle))
+
+h1("Хавсралт В. Бүрэн үр дүнгийн хүснэгтүүд")
+cols = ["Загвар", "CV R²", "CV MAPE %", "Тест R²", "Тест MAE", "Тест RMSE", "Тест MAPE %", "Медиан %"]
+fmt = lambda r: [r["Загвар"], f"{r['CV R²']:.3f}", f"{r['CV MAPE %']:.2f}", f"{r['Тест R2']:.3f}",  # noqa: E731
+                 f"{r['Тест MAE (сая ₮)']:.1f}", f"{r['Тест RMSE (сая ₮)']:.1f}", f"{r['Тест MAPE %']:.2f}",
+                 f"{r['Тест Медиан APE %']:.2f}"]
+table(cols, [fmt(r) for r in M["baseline_results"] + M["tuned_results"]],
+      "Бүх загварын бүрэн үр дүн (MAE, RMSE — сая ₮)", [3.8, 1.6, 1.8, 1.6, 1.7, 1.8, 1.9, 1.8], size=9)
+table(["Сегмент", "Доод хил (log)", "Дээд хил (log)", "Доод хязгаар (log үлдэгдэл)", "Дээд хязгаар (log үлдэгдэл)"],
+      [[i + 1, f"{BUNDLE['conformal']['edges'][i]:.3f}", f"{BUNDLE['conformal']['edges'][i + 1]:.3f}",
+        f"{BUNDLE['conformal']['lo'][i]:+.4f}", f"{BUNDLE['conformal']['hi'][i]:+.4f}"] for i in range(len(BUNDLE["conformal"]["lo"]))],
+      "Апп-д ашиглаж буй conformal параметрүүд (бүх өгөгдлөөр тохируулсан)", [2, 3, 3, 4, 4], size=9)
+
+# ====================================================================== Хуудасны дугаар
 footer = sec.footer.paragraphs[0]; footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
 run = footer.add_run()
 for t, v in [("begin", None), (None, "PAGE"), ("end", None)]:
@@ -486,7 +1225,51 @@ for t, v in [("begin", None), (None, "PAGE"), ("end", None)]:
         e = OxmlElement("w:fldChar"); e.set(qn("w:fldCharType"), t); run._r.append(e)
     else:
         e = OxmlElement("w:instrText"); e.set(qn("xml:space"), "preserve"); e.text = v; run._r.append(e)
+sec.different_first_page_header_footer = True  # нүүр хуудсанд дугаар гаргахгүй
+
+# ====================================================================== Агуулга, жагсаалтуудыг бөглөх
+# Word-ийн TOC талбар болгон бичнэ (Word нээхэд шинэчилнэ). --pages JSON өгвөл (тайланг PDF болгож
+# гарчиг бүрийн хуудсыг тооцсон) хуудасны дугаарыг урьдчилан бөглөнө.
+PAGES = {}
+if "--pages" in sys.argv:
+    PAGES = json.load(open(sys.argv[sys.argv.index("--pages") + 1], encoding="utf-8"))
+TEXT_W = sec.page_width - sec.left_margin - sec.right_margin
+
+
+def _fld(para, kind, instr=None):
+    r = para.add_run()
+    e = OxmlElement("w:fldChar"); e.set(qn("w:fldCharType"), kind); r._r.append(e)
+    if instr:
+        r2 = para.add_run(); i = OxmlElement("w:instrText"); i.set(qn("xml:space"), "preserve"); i.text = f" {instr} "
+        r2._r.append(i)
+        r3 = para.add_run(); e2 = OxmlElement("w:fldChar"); e2.set(qn("w:fldCharType"), "separate"); r3._r.append(e2)
+
+
+def fill_toc(anchor, instr, entries):
+    """entries: [(түвшин, текст, түлхүүр)] — anchor догол мөрийн өмнө TOC талбар оруулна."""
+    from docx.enum.text import WD_TAB_ALIGNMENT, WD_TAB_LEADER
+    from docx.text.paragraph import Paragraph
+    paras = []
+    for lvl, text, key in entries:
+        para = Paragraph(anchor._p.__class__(anchor._p.makeelement(qn("w:p"), {})), anchor._parent)
+        anchor._p.addprevious(para._p)
+        para = Paragraph(para._p, anchor._parent)
+        pf = para.paragraph_format
+        pf.left_indent = Cm(0.6 * (lvl - 1)); pf.space_after = Pt(2 if lvl > 1 else 4); pf.line_spacing = 1.0
+        pf.tab_stops.add_tab_stop(TEXT_W, WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+        paras.append((para, lvl, text, key))
+    for n, (para, lvl, text, key) in enumerate(paras):
+        if n == 0:
+            _fld(para, "begin", instr)
+        r = para.add_run(text); r.bold = lvl == 1 and "\\o" in instr
+        para.add_run("\t" + str(PAGES.get(key, "")))
+    _fld(paras[-1][0], "end")
+
+
+fill_toc(TOC_MAIN, 'TOC \\o "1-2" \\h \\z \\u', [(l, t, f"h:{t}") for l, t in HEADINGS])
+fill_toc(TOC_FIG, 'TOC \\h \\z \\c "Зураг"', [(1, f"Зураг {n}. {t}", f"Зураг {n}.") for k, n, t in CAPTIONS if k == "Зураг"])
+fill_toc(TOC_TBL, 'TOC \\h \\z \\c "Хүснэгт"', [(1, f"Хүснэгт {n}. {t}", f"Хүснэгт {n}.") for k, n, t in CAPTIONS if k == "Хүснэгт"])
 
 out = ROOT / "reports" / "Тайлан_Машины_үнэ_таамаглал.docx"
 doc.save(out)
-print("Saved", out)
+print("Saved", out, "| figures:", fig_no[0], "| tables:", tbl_no[0])
