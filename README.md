@@ -25,8 +25,11 @@ car_price_project/
 ├── .streamlit/config.toml             # Аппын өнгө, загвар
 ├── reports/
 │   ├── figures/                       # Бүх график
-│   ├── make_report.py                 # Тайлан үүсгэх скрипт
-│   └── Тайлан_Машины_үнэ_таамаглал.docx
+│   ├── make_report.py                 # Тайлан (.docx) үүсгэх скрипт
+│   ├── report_figures.py              # Тайлангийн нэмэлт шинжилгээ, графикууд
+│   ├── export_pdf.py                  # Тайланг PDF болгох, агуулгын хуудас бөглөх (macOS)
+│   ├── Тайлан_Машины_үнэ_таамаглал.docx
+│   └── Тайлан_Машины_үнэ_таамаглал.pdf
 ├── requirements.txt                   # Апп-д (хувилбар тогтоосон, Streamlit Cloud ашиглана)
 ├── requirements-dev.txt               # Notebook, тайлан, тест
 └── packages.txt                       # Streamlit Cloud-д LightGBM-д хэрэгтэй libgomp1

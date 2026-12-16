@@ -41,7 +41,7 @@ h1, h2, h3 {letter-spacing: -0.01em;}
 .badge.good {background: #e3f4ea; color: #1e7a45;} .badge.fair {background: #fdf3dc; color: #8a6210;}
 .badge.bad {background: #fbe5e1; color: #a8321f;}
 .muted {color: #5b6774; font-size: .9rem;}
-section[data-testid="stSidebar"] {background: #f3f6fa;}
+section[data-testid="stSidebar"] {background: #f3f6fa; min-width: 340px;}
 section[data-testid="stSidebar"] h2 {font-size: 1.15rem;}
 </style>
 """, unsafe_allow_html=True)
@@ -62,6 +62,13 @@ M = get_metrics()
 opt = bundle["options"]
 L = bundle["listings"]
 mil = lambda x: f"{x/1e6:,.1f} сая ₮"
+
+# Сонголтыг хялбарчлах: марк, загварыг зарын тоогоор эрэмбэлж, тоог нь харуулна
+BRAND_N = L.brand.value_counts().to_dict()
+MODEL_N = L.groupby(["brand", "model"]).size().to_dict()
+MODEL_YEAR = L.groupby(["brand", "model"]).year.median().round().astype(int).to_dict()
+BRANDS = sorted(opt["brand_models"], key=lambda b: (-BRAND_N.get(b, 0), b))
+TOP_MODELS = [k for k, _ in sorted(MODEL_N.items(), key=lambda kv: -kv[1])[:8]]
 
 
 def card(label, value, sub=""):
@@ -111,53 +118,83 @@ with st.sidebar:
                 st.rerun()
 
     st.markdown("## 🚘 Машины мэдээлэл")
-    brands = sorted(opt["brand_models"])
-    brand = st.selectbox("Марк", brands, index=brands.index(imp.get("brand", "Toyota")), key=f"brand_{imp_n}")
-    models = opt["brand_models"][brand]
-    want_model = imp.get("model") if imp.get("brand") == brand else "Prius 41"
+    # Хурдан сонголт: өгөгдөлд хамгийн олон зартай загварууд нэг товшилтоор
+    quick = st.pills("⚡ Түгээмэл машин", [f"{b} {m}" for b, m in TOP_MODELS], key=f"quick_{imp_n}",
+                     help="Дарж сонговол марк, загвар, техникийн үзүүлэлт автоматаар бөглөгдөнө.")
+    base = imp
+    if quick and not imp:
+        qb, qm = TOP_MODELS[[f"{b} {m}" for b, m in TOP_MODELS].index(quick)]
+        base = {"brand": qb, "model": qm}
+    brand0 = base.get("brand", "Toyota")
+    brand = st.selectbox("Марк", BRANDS, index=BRANDS.index(brand0) if brand0 in BRANDS else 0,
+                         format_func=lambda b: f"{b}  ·  {BRAND_N.get(b, 0)} зар",
+                         key=f"brand_{imp_n}_{quick}", placeholder="Бичиж хайна уу…")
+    models = sorted(opt["brand_models"][brand], key=lambda m: (-MODEL_N.get((brand, m), 0), m))
+    want_model = base.get("model") if base.get("brand") == brand else ("Prius 41" if brand == "Toyota" else models[0])
     model = st.selectbox("Загвар", models, index=models.index(want_model) if want_model in models else 0,
-                         key=f"model_{brand}_{imp_n}")
+                         format_func=lambda m: f"{m}  ·  {MODEL_N.get((brand, m), 0)} зар",
+                         key=f"model_{brand}_{imp_n}_{quick}",
+                         help="Зарын тоогоор эрэмбэлсэн. Нэрийн хэсгийг бичиж хайж болно.")
     # Загварын түгээмэл утгууд, дээр нь оруулсан зарын утгууд (зөвхөн тухайн марк/загварт)
     d = dict(bundle["defaults"].get(f"{brand} {model}", {}))
     if imp.get("brand") == brand and imp.get("model", model) == model:
         d.update({k: v for k, v in imp.items() if v is not None})
-    c1, c2 = st.columns(2)
-    year = c1.number_input("Үйлдвэрлэсэн он", 1990, 2026, clip(int(d.get("year", 2015)), 1990, 2026),
-                           key=f"year_{imp_n}")
-    import_year = c2.number_input("Орж ирсэн он", int(year), 2026,
-                                  clip(int(d.get("import_year", 2026)), int(year), 2026), key=f"imp_year_{imp_n}",
-                                  help="Монголд орж ирсэн он. Зарын ~48% нь 2026 онд орж ирсэн (Монголд унаагүй) "
-                                       "машин бөгөөд эдгээр нь Монголд олон жил унасан машинаас үнэтэй байдаг.")
+    ck = f"{brand}_{model}_{imp_n}"  # загвар солигдоход талбарууд шинэ утгаар дахин үүснэ
+
+    yr0 = clip(int(d.get("year", MODEL_YEAR.get((brand, model), 2015))), 1990, 2026)
+    year = st.slider("Үйлдвэрлэсэн он", 1990, 2026, yr0, key=f"year_{ck}")
+    fresh = st.toggle("🆕 Монголд шинээр орж ирсэн (унаагүй)", value=int(d.get("import_year", 2026)) >= 2026,
+                      key=f"fresh_{ck}",
+                      help="Зарын ~49% нь 2026 онд орж ирсэн (Монголд унаагүй) машин; Монголд байсан хугацаа "
+                           "уртсах тусам үнэ буурах хандлагатай.")
+    if fresh or int(year) >= 2025:
+        import_year = 2026 if fresh else 2025
+    else:  # Монголд унаж байсан: орж ирсэн он ≤ 2025
+        imp0 = clip(int(d.get("import_year", 2023)), int(year), 2025)
+        import_year = st.slider("Монголд орж ирсэн он", int(year), 2025, imp0, key=f"imp_year_{ck}")
     km0 = d.get("mileage")
     km0 = 120_000 if km0 is None or (isinstance(km0, float) and np.isnan(km0)) else clip(int(km0), 0, 1_000_000)
-    mileage = st.number_input("Гүйлт (км)", 0, 1_000_000, km0, step=5_000, key=f"km_{brand}_{model}_{imp_n}")
+    km_k = st.slider("Гүйлт (мянган км)", 0, 500, clip(round(km0 / 5000) * 5, 0, 500), step=5, key=f"km_{ck}",
+                     help="Гулсуулж эсвэл сумаар 5 мянган км-ээр өөрчилнө.")
+    mileage = km_k * 1000 if km0 <= 500_000 or km_k < 500 else km0
+    st.caption(f"{2026 - year} настай · Монголд {2026 - import_year} жил · жилд ~{mileage / max(2026 - year, 1) / 1000:.0f} мян.км")
 
-    def pick(label, key, default, container=st):
+    def pick(label, key, default, container=st, buttons=False):
         o = opt[key]
-        return container.selectbox(label, o, index=o.index(default) if default in o else 0,
-                                   key=f"{key}_{brand}_{model}_{imp_n}")
+        default = default if default in o else o[0]
+        if buttons:  # цөөн сонголттой талбарыг товчоор
+            v = container.segmented_control(label, o, default=default, key=f"{key}_{ck}")
+            return v or default
+        return container.selectbox(label, o, index=o.index(default), key=f"{key}_{ck}")
 
-    with st.expander("⚙️ Техникийн үзүүлэлт", expanded=False):
-        st.caption("Загвар сонгоход түгээмэл утгаар автоматаар бөглөгдөнө.")
-        eng0 = d.get("engine")
-        eng0 = 2.0 if eng0 is None or np.isnan(float(eng0)) else clip(float(eng0), 0.0, 8.0)
-        engine = st.number_input("Мотор багтаамж (л)", 0.0, 8.0, eng0, step=0.1, key=f"eng_{brand}_{model}_{imp_n}")
-        fuel = pick("Түлш", "fuel", d.get("fuel", "Бензин"))
-        gearbox = pick("Хурдны хайрцаг", "gearbox", d.get("gearbox", "Автомат"))
-        drive = pick("Хөтлөгч", "drive", d.get("drive"))
-        body = pick("Төрөл", "body", d.get("body"))
-        steering = pick("Хүрдний байрлал", "steering", d.get("steering", "Буруу"))
-        dr0 = d.get("doors")
-        dr0 = 5 if dr0 is None or np.isnan(float(dr0)) else clip(int(dr0), 2, 6)
-        doors = st.selectbox("Хаалга", [2, 3, 4, 5, 6], index=[2, 3, 4, 5, 6].index(dr0),
-                             key=f"doors_{brand}_{model}_{imp_n}")
+    eng0 = d.get("engine")
+    eng0 = 2.0 if eng0 is None or np.isnan(float(eng0)) else clip(float(eng0), 0.0, 8.0)
+    dr0 = d.get("doors")
+    dr0 = 5 if dr0 is None or np.isnan(float(dr0)) else clip(int(dr0), 2, 6)
+    ss = st.session_state
+    sum_eng = ss.get(f"eng_{ck}", eng0)
+    sum_fuel = ss.get(f"fuel_{ck}") or d.get("fuel", "Бензин")
+    sum_drive = str(ss.get(f"drive_{ck}") or d.get("drive") or "").split(" ")[-1]
+    with st.expander(f"⚙️ Техникийн үзүүлэлт: {sum_eng:.1f} л · {sum_fuel} · {sum_drive}", expanded=False):
+        st.caption("Загвар сонгоход түгээмэл утгаар автоматаар бөглөгдсөн — өөр бол засна уу.")
+        engine = st.number_input("Мотор багтаамж (л)", 0.0, 8.0, eng0, step=0.1, format="%.1f", key=f"eng_{ck}")
+        fuel = pick("Түлш", "fuel", d.get("fuel", "Бензин"), buttons=True)
+        drive = pick("Хөтлөгч", "drive", d.get("drive"), buttons=True)
+        body = pick("Төрөл", "body", d.get("body"), buttons=True)
+        steering = pick("Хүрдний байрлал", "steering", d.get("steering", "Буруу"), buttons=True)
+        gearbox = pick("Хурдны хайрцаг", "gearbox", d.get("gearbox", "Автомат"), buttons=True)
+        doors = st.segmented_control("Хаалга", [2, 3, 4, 5, 6], default=dr0, key=f"doors_{ck}") or dr0
     with st.expander("🎨 Нэмэлт мэдээлэл", expanded=False):
+        st.caption("Эдгээр нь үнэд бага нөлөөтэй (SHAP) — хоосон орхиж болно.")
         color = pick("Гадна өнгө", "color", d.get("color", "Цагаан"))
         interior = pick("Дотор өнгө", "interior", d.get("interior", "Хар"))
         condition = pick("Нөхцөл", "condition", d.get("condition", "Тодорхойгүй"))
         leasing = pick("Лизинг", "leasing", d.get("leasing", "Тодорхойгүй"))
         city = pick("Хот / аймаг", "city", d.get("city", "Улаанбаатар"))
-        district = pick("Дүүрэг", "district", d.get("district", "Хан-Уул"))
+        if city == "Улаанбаатар":  # дүүрэг зөвхөн УБ-д утгатай
+            district = pick("Дүүрэг", "district", d.get("district", "Хан-Уул"))
+        else:
+            district = "Хөдөө орон нутаг"
 
     st.markdown("## 💰 Зарын үнэ шалгах")
     ask0 = clip(float(imp.get("price") or 0) / 1e6, 0.0, 2000.0)
