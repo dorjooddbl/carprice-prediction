@@ -9,17 +9,19 @@ from urllib.parse import quote
 import streamlit as st
 
 FONT = "Golos Text, sans-serif"
+ORANGE, DEEP = "#ff8a1f", "#0b2e22"  # брэндийн улбар шар (машин, зам), гүн ногоон (дугаар, бичиг)
+# brand/on: үндсэн товч, up/down: үнийг өсгөсөн/бууруулсан багана, good/fair/bad: хямд/зах зээлийн/үнэтэй
 PALETTES = {
-    "light": dict(bg="#eef6f8", panel="#ffffff", ink="#12303b", muted="#4d6570", line="#d3e1e7", field="#f1f6f8",
-                  hover="#e3eef2", blue="#1b74cf", red="#d9532f", dot="#cddbe1",
-                  good="#cdeccb", good_t="#14501c", fair="#d3e6fa", fair_t="#123f78", bad="#fbd9d1", bad_t="#86251a",
-                  sky1="#8fcdf0", sky2="#e6f5fa", far="#a9c3d3", mid="#9cc47c", near="#7fb05e", road="#2d363d",
-                  pitch="#12303b", lit="#d9713a", cloud=".95", stars="0", sun="26px", moon="-90px", beam="0", scheme="light"),
-    "dark": dict(bg="#0b1722", panel="#132433", ink="#eaf2f5", muted="#a5b8c2", line="#2a4152", field="#1a2f40",
-                 hover="#21394c", blue="#4b9bea", red="#ef7a5b", dot="#35505f",
-                 good="#174330", good_t="#b3ecbf", fair="#173a5c", fair_t="#bcdcfb", bad="#54261f", bad_t="#ffc7bb",
-                 sky1="#0c1c3a", sky2="#33527c", far="#263f5c", mid="#1f4238", near="#17342c", road="#1c242b",
-                 pitch="#f2f7fa", lit="#ffd257", cloud=".13", stars="1", sun="-90px", moon="26px", beam="1", scheme="dark"),
+    "light": dict(bg="#eef6f1", panel="#ffffff", ink="#0b2e22", muted="#4b665b", line="#cfe2d8", field="#f0f7f3",
+                  hover="#dff0e7", brand="#0c6b4a", on="#ffffff", brand2="#0f7f58", up="#0c6b4a", down="#ee6c1b", dot="#cbddd3",
+                  good="#c9f2d3", good_t="#0a5a2c", fair="#e6ebe8", fair_t="#33473f", bad="#ffd9cf", bad_t="#8f2417",
+                  sky1="#9cdcc0", sky2="#f6f6e4", far="#a3cdb8", mid="#4f9f7d", near="#1b7a57", road="#20302a", tip="#0b2e22", tip_t="#ffffff",
+                  pitch="#0b2e22", lit="#ff8a1f", cloud=".95", stars="0", sun="26px", moon="-90px", beam="0", scheme="light"),
+    "dark": dict(bg="#071c15", panel="#0f2b22", ink="#e9f7ef", muted="#a3c0b3", line="#25483b", field="#153529",
+                 hover="#1c4435", brand="#45cf95", on="#06231a", brand2="#63dcab", up="#45cf95", down="#ff9a45", dot="#335648",
+                 good="#14573a", good_t="#b6f5cd", fair="#22423a", fair_t="#d3e6dd", bad="#5c2418", bad_t="#ffcabd",
+                 sky1="#052019", sky2="#1c6b51", far="#1a5a45", mid="#10452f", near="#0b3425", road="#14201b", tip="#e9f7ef", tip_t="#0b2e22",
+                 pitch="#f1faf5", lit="#ffb35c", cloud=".13", stars="1", sun="-90px", moon="26px", beam="1", scheme="dark"),
 }
 
 
@@ -33,7 +35,7 @@ def t(mn, en):
 
 
 def pal():
-    return PALETTES[st.session_state.get("theme", "light")]
+    return PALETTES[st.session_state.get("theme", "dark")]
 
 
 # Өгөгдөл дэх монгол утгуудын англи орчуулга
@@ -106,7 +108,7 @@ def ger_svg(c):
     wall, shade = ("#ffffff", "#d9e3e8") if c["scheme"] == "light" else ("#8fa3b3", "#6f8596")
     return svg("0 0 96 62",
                f'<path d="M42 10H54L56 15H40Z" fill="{shade}"/><path d="M8 34Q26 15 48 13Q70 15 88 34Z" fill="{wall}"/>'
-               f'<path d="M10 34H86V60H10Z" fill="{wall}"/><path d="M8 33H88V37H8Z" fill="#1b74cf"/>'
+               f'<path d="M10 34H86V60H10Z" fill="{wall}"/><path d="M8 33H88V37H8Z" fill="#0c6b4a"/>'
                f'<path d="M10 49H86" stroke="{shade}" stroke-width="2"/>'
                f'<rect x="38" y="38" width="20" height="22" rx="1.5" fill="{c["lit"]}"/>'
                f'<path d="M48 38V60M38 49H58" stroke="{shade}" stroke-width="1.5"/>')
@@ -148,29 +150,34 @@ body :has(> [role="listbox"]), body [role="listbox"], .react-aria-Popover {backg
 body [role="option"], body [role="option"] * {color: var(--ink) !important;}
 body [role="option"] {background: transparent !important;}
 body [role="option"][data-focused], body [role="option"]:hover, body [role="option"][aria-selected="true"] {background: var(--hover) !important;}
-button[data-baseweb="tab"] p, button[role="tab"] p {font-size: 1.05rem !important; font-weight: 600; color: var(--muted);}
-button[role="tab"][aria-selected="true"] p {color: var(--ink);}
+div[role="tablist"] {gap: 6px;}
+div[role="tab"] {min-height: 48px; padding: 0 12px; border-radius: 10px 10px 0 0; transition: background-color .2s;}
+div[role="tab"]:hover {background: var(--hover);}
+.stApp div[role="tab"] p {font-size: 1.05rem !important; font-weight: 600; color: var(--muted) !important;}
+.stApp div[role="tab"][aria-selected="true"] p {color: var(--ink) !important;}
 div[data-testid="stExpander"] details {background: var(--panel); border-color: var(--line); border-radius: 14px;}
 div[data-testid="stExpander"] summary {background: transparent !important;}
 .stApp [data-testid^="stTooltip"] svg, .stApp label svg {stroke: var(--muted) !important; color: var(--muted) !important;}
 div[data-testid="stExpander"] summary:hover {background: var(--hover) !important; border-radius: 14px;}
 .stButton button, .stFormSubmitButton button {min-height: 48px; border-radius: 12px; font-weight: 600; background: var(--panel);
   color: var(--ink); border-color: var(--line); transition: transform .15s, background-color .2s, border-color .2s;}
-.stButton button:hover, .stFormSubmitButton button:hover {transform: translateY(-2px); border-color: var(--blue); color: var(--ink);}
+.stButton button:hover, .stFormSubmitButton button:hover {transform: translateY(-2px); border-color: var(--brand); color: var(--ink);}
 .stButton button:active, .stFormSubmitButton button:active {transform: translateY(1px) scale(.98);}
-.stApp button:focus-visible {outline: 3px solid var(--blue) !important; outline-offset: 2px;}
-button[kind="primary"], button[kind="primaryFormSubmit"] {background: #ffc21a !important; border-color: #ffc21a !important; color: #12303b !important;}
-button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover {background: #ffd155 !important;}
-button[kind="primary"] p, button[kind="primaryFormSubmit"] p {font-size: 1.1rem; font-weight: 700; color: #12303b !important;}
+.stApp button:focus-visible {outline: 3px solid var(--brand) !important; outline-offset: 2px;}
+button[kind="primary"], button[kind="primaryFormSubmit"] {background: var(--brand) !important; border-color: var(--brand) !important; color: var(--on) !important;}
+button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover {background: var(--brand2) !important;}
+button[kind="primary"] p, button[kind="primaryFormSubmit"] p {font-size: 1.1rem; font-weight: 700; color: var(--on) !important;}
 button[data-variant="segmented_control"] {background: var(--field) !important; border-color: var(--line) !important; min-height: 44px; transition: background-color .25s;}
 button[data-variant="segmented_control"] p {color: var(--ink) !important;}
-button[data-variant="segmented_control"][data-selected="true"] {background: #ffc21a !important; border-color: #ffc21a !important;}
-button[data-variant="segmented_control"][data-selected="true"] p {color: #12303b !important; font-weight: 650;}
+button[data-variant="segmented_control"][data-selected="true"] {background: var(--brand) !important; border-color: var(--brand) !important;}
+button[data-variant="segmented_control"][data-selected="true"] p {color: var(--on) !important; font-weight: 650;}
 .stApp table {width: 100%; font-size: .92rem;} .stApp td, .stApp th {border-color: var(--line) !important;}
 
 /* --- Толгой --- */
 .brand {font-size: 1.08rem; font-weight: 700; display: flex; align-items: center; gap: 10px; line-height: 1.2;}
-.brand i {flex: none; width: 36px; height: 36px; background: url("app/static/icon.png") center/cover;}
+.brand b {display: block; font-size: 1.5rem; font-weight: 850; letter-spacing: -.03em; line-height: 1;}
+.brand small {display: block; font-size: .84rem; font-weight: 500; color: var(--muted); margin-top: 3px;}
+.brand i {flex: none; width: 46px; height: 46px; background: url("app/static/icon.png") center/cover;}
 .pattern {height: 12px; background: var(--meander) 0 0/24px 12px repeat-x; opacity: .75;}
 .st-key-top button {min-height: 40px; padding: 0 14px;}
 .note {color: var(--muted); font-size: 1rem; line-height: 1.5; max-width: 68ch; margin: 0;}
@@ -181,7 +188,7 @@ div[class*="st-key-panel_"] {background: var(--panel); border-radius: 18px; padd
 /* Алхам: жижиг машин замаар урагшилна */
 .steps {display: flex; gap: 16px; align-items: center; color: var(--muted); font-size: .95rem;}
 .steps .lane {box-shadow: 0 0 0 1.5px var(--line); position: relative; flex: none; width: 170px; height: 12px; border-radius: 6px;
-  background: repeating-linear-gradient(90deg, #ffc21a 0 9px, transparent 9px 17px) 6px 5px/100% 2px no-repeat, var(--road);}
+  background: repeating-linear-gradient(90deg, #ff8a1f 0 9px, transparent 9px 17px) 6px 5px/100% 2px no-repeat, var(--road);}
 .steps .lane i {position: absolute; width: 40px; height: 18px; bottom: 5px; background: center/contain no-repeat; left: calc(var(--p) * 1px); animation: hop .8s cubic-bezier(.3,.8,.3,1) both;}
 @keyframes hop {from {left: calc(var(--from) * 1px);}}
 
@@ -197,7 +204,7 @@ div[class*="st-key-panel_"] {background: var(--panel); border-radius: 18px; padd
 .sky .smoke.b {animation-delay: 2.5s;}
 @keyframes smoke {0% {opacity: 0; transform: none;} 20% {opacity: .5;} 100% {opacity: 0; transform: translate(20px, -52px) scale(2.6);}}
 .sky .sun, .sky .moon {width: 52px; height: 52px; border-radius: 50%; right: 7%; transition: top 1.1s cubic-bezier(.3,1.2,.5,1);}
-.sky .sun {top: var(--sun); background: #ffd34d; box-shadow: 0 0 0 11px #ffd34d44;}
+.sky .sun {top: var(--sun); background: #ffb347; box-shadow: 0 0 0 11px #ffb34744;}
 .sky .moon {top: var(--moon); background: transparent; box-shadow: inset -13px -7px 0 0 #f5efd2; transform: rotate(-12deg);}
 .sky .stars {inset: 0 0 40px; background: var(--starry) 0 0/400px 130px; opacity: var(--stars); transition: opacity 1s; animation: twinkle 4s ease-in-out infinite alternate;}
 @keyframes twinkle {from {filter: brightness(1);} to {filter: brightness(.55);}}
@@ -207,7 +214,7 @@ div[class*="st-key-panel_"] {background: var(--panel); border-radius: 18px; padd
 @keyframes drift {from {transform: translateX(-60px);} to {transform: translateX(90px);}}
 .road {position: relative; height: 62px; background: var(--road); transition: background-color .7s;}
 .road::after {content: ""; position: absolute; left: 0; right: 0; bottom: 14px; height: 5px;
-  background: repeating-linear-gradient(90deg, #ffc21a 0 34px, transparent 34px 60px); animation: roll 1.7s cubic-bezier(.2,.8,.25,1) both;}
+  background: repeating-linear-gradient(90deg, #ff8a1f 0 34px, transparent 34px 60px); animation: roll 1.7s cubic-bezier(.2,.8,.25,1) both;}
 @keyframes roll {from {background-position-x: 720px;}}
 .car {position: absolute; z-index: 3; width: 124px; height: 56px; bottom: 26px; background: center/contain no-repeat;
   left: clamp(56px, calc(var(--p) * 1%), calc(100% - 64px)); transform: translateX(-50%); transition: left .9s cubic-bezier(.3,.9,.3,1);
@@ -220,11 +227,13 @@ div[class*="st-key-panel_"] {background: var(--panel); border-radius: 18px; padd
 .car::after {content: ""; position: absolute; left: 95%; top: 34%; width: 110px; height: 46px; opacity: var(--beam); transition: opacity .8s .3s;
   background: linear-gradient(90deg, #fff0a8aa, transparent); clip-path: polygon(0 34%, 100% 0, 100% 100%, 0 56%);}
 @keyframes rise {from {opacity: 0; transform: translateY(12px);}}
-.say {position: absolute; z-index: 4; bottom: 94px; left: calc(var(--p) * 1%); transform: translateX(calc(var(--p) * -1%));
-  background: #12303b; color: #fff; border-radius: 10px; padding: 6px 13px; font-weight: 600; white-space: nowrap; font-size: .98rem;
+.say::after {content: ""; position: absolute; top: 100%; left: calc(var(--p) * 1%); width: 2px; height: 38px; background: var(--tip);}
+.lap .say::after {display: none;}
+.say {position: absolute; z-index: 4; bottom: 124px; left: calc(var(--p) * 1%); transform: translateX(calc(var(--p) * -1%));
+  background: var(--tip); color: var(--tip_t); border-radius: 10px; padding: 6px 13px; font-weight: 600; white-space: nowrap; font-size: .98rem;
   transition: left .9s cubic-bezier(.3,.9,.3,1), transform .9s cubic-bezier(.3,.9,.3,1); animation: rise .4s 1.1s ease-out both;}
 .lap {height: 104px; border-top: 2px solid #ffffff22;}
-.lap .say {bottom: 66px; background: none; padding: 0; left: 18px; transform: none;}
+.lap .say {bottom: 66px; background: none; color: #fff; padding: 0; left: 18px; transform: none;}
 .zones {display: grid; grid-template-columns: 27fr 46fr 27fr; text-align: center; font-weight: 700; line-height: 1.3;}
 .zones div {padding: 12px 6px; font-size: 1rem;}
 .zones span {display: block; font-weight: 450; font-size: .88rem;}
@@ -235,8 +244,8 @@ div[class*="st-key-panel_"] {background: var(--panel); border-radius: 18px; padd
 
 /* --- Үнэ: машины улсын дугаар шиг --- */
 .price .what {color: var(--muted); font-size: 1.05rem;}
-.plate {position: relative; display: inline-flex; align-items: center; gap: 20px; margin: 12px 0 14px; padding: 12px 34px 12px 30px; background: #fff; color: #13212b;
-  border-radius: 14px; border: 4px solid #13212b; outline: 3px solid #fff; transform-origin: 14px 14px; animation: hang .9s cubic-bezier(.3,1.5,.5,1) both; max-width: 100%;}
+.plate {position: relative; display: inline-flex; align-items: center; gap: 20px; margin: 12px 0 14px; padding: 12px 34px 12px 30px; background: #fff; color: #0b2e22;
+  border-radius: 14px; border: 4px solid #0b2e22; outline: 3px solid #fff; transform-origin: 14px 14px; animation: hang .9s cubic-bezier(.3,1.5,.5,1) both; max-width: 100%;}
 .plate {box-shadow: 0 0 0 4px var(--line);}
 .plate::before, .plate::after {content: ""; position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: #9aa8b1;}
 .plate::before {left: 9px;} .plate::after {right: 9px;}
@@ -262,6 +271,13 @@ div[class*="st-key-panel_"] {background: var(--panel); border-radius: 18px; padd
 .good {--mat: var(--good);} .fair {--mat: var(--fair);} .bad {--mat: var(--bad);}
 @keyframes stamp {from {opacity: 0; scale: 2.3; rotate: 9deg;}}
 
+/* Логоны салаа зам: зүүн = авах, баруун = болгоомжлох. Дүгнэлтэд тохирох салаа нь асна */
+.fork {flex: none; width: 52px; height: 62px; fill: none; stroke-width: 11; stroke-linejoin: round;}
+.fork .off {stroke: currentColor; opacity: .22;}
+.fork .on {stroke: var(--lit-road); stroke-dasharray: 72; animation: light .7s .35s ease-out both;}
+.good {--lit-road: #18b35f;} .fair {--lit-road: #ff8a1f;} .bad {--lit-road: #e2442f;}
+@keyframes light {from {stroke-dashoffset: 72;} to {stroke-dashoffset: 0;}}
+
 /* Нөлөөллийн мөрүүд */
 .why {display: grid; gap: 13px;}
 .why .row {display: grid; grid-template-columns: minmax(130px, 1.1fr) 2fr 92px; gap: 14px; align-items: center;}
@@ -269,15 +285,15 @@ div[class*="st-key-panel_"] {background: var(--panel); border-radius: 18px; padd
 .why .bar {height: 16px; background: var(--field); border-radius: 8px; overflow: hidden;}
 .why .bar i {display: block; height: 100%; border-radius: 8px; width: calc(var(--w) * 1%); transition: width .6s; animation: grow .9s ease-out both;}
 @keyframes grow {from {width: 0;}}
-.why .up i {background: var(--blue);} .why .down i {background: var(--red);}
+.why .up i {background: var(--up);} .why .down i {background: var(--down);}
 .why .val {font-weight: 700; text-align: right; white-space: nowrap;}
 
 /* Зарын карт */
 .ads {display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 14px;}
 .ads a {display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 15px 17px; color: var(--ink) !important;
   text-decoration: none !important; transition: transform .18s, border-color .18s, background-color .7s;}
-.ads a:hover {transform: translateY(-3px); border-color: var(--blue);}
-.ads a:focus-visible {outline: 3px solid var(--blue); outline-offset: 2px;}
+.ads a:hover {transform: translateY(-3px); border-color: var(--brand);}
+.ads a:focus-visible {outline: 3px solid var(--brand); outline-offset: 2px;}
 .ads b {display: block; font-size: 1.35rem; font-weight: 750; letter-spacing: -.02em;}
 .ads .t {font-weight: 600;} .ads .m {color: var(--muted); font-size: .92rem;}
 .ads .tag {display: inline-block; margin: 9px 0 0; padding: 3px 10px; border-radius: 7px; font-size: .88rem; font-weight: 600;}
@@ -289,13 +305,21 @@ div[class*="st-key-panel_"] {background: var(--panel); border-radius: 18px; padd
 @media (max-width: 640px) {
   .block-container {padding: 1rem .8rem 3rem;}
   div[class*="st-key-panel_"] {padding: 18px 16px; border-radius: 16px;}
-  .brand {font-size: .92rem;} .st-key-top {flex-wrap: nowrap !important; gap: 8px !important;} .st-key-prefs {flex: none !important; flex-wrap: nowrap !important; gap: 8px !important;} .st-key-top > div:first-child {flex: 1 1 0 !important; min-width: 0 !important;}
+  .brand small {font-size: .76rem;} .st-key-top {flex-wrap: nowrap !important; gap: 8px !important;} .st-key-prefs {flex: none !important; flex-wrap: nowrap !important; gap: 8px !important;} .st-key-top > div:first-child {flex: 1 1 0 !important; min-width: 0 !important;}
   .steps .lane {width: 120px;} .steps .lane i {left: calc(var(--p) * .7px);}
   .pitch {left: 18px; right: 84px; top: 20px;} .pitch span {font-size: 1rem;}
   .sky.tall .cloud, .sky.tall .cloud.b {display: none;}
-  .car {width: 96px; height: 44px;} .say {bottom: 82px;} .car::after {width: 74px; height: 36px;}
+  .car {width: 96px; height: 44px;} .say {bottom: 122px;} .say::after {height: 50px;} .lap .say {bottom: 66px;} .car::after {width: 74px; height: 36px;}
   .plate {gap: 12px; padding: 10px 26px;} .plate i {width: 34px; height: 34px;}
   .zones div {font-size: .88rem; padding: 10px 4px;} .zones span {font-size: .8rem;}
+  div[role="tablist"] {gap: 0; width: 100%;} div[role="tab"] {flex: 1 1 auto; justify-content: center; padding: 0 4px;}
+  .stApp div[role="tab"] p {font-size: .97rem !important;}
+  .st-key-popular {display: grid !important; grid-template-columns: 1fr 1fr; gap: 10px !important;}
+  .st-key-popular > div, .st-key-popular button {width: 100% !important;} .st-key-popular button {height: 100%; min-height: 56px; white-space: normal;}
+  .st-key-popular button [data-testid="stMarkdownContainer"], .st-key-popular button p {white-space: normal !important; line-height: 1.25;}
+  .st-key-nav div[data-testid="stHorizontalBlock"] {flex-direction: column-reverse; align-items: stretch;}
+  .st-key-nav div[data-testid="stColumn"] {width: 100% !important; min-width: 100% !important; flex: none !important;}
+  .st-key-share, .st-key-share > div {width: 100% !important;}
   .why .row {grid-template-columns: 1fr auto; gap: 5px 10px;} .why .bar {grid-column: 1 / -1; grid-row: 2;}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -308,11 +332,11 @@ def css():
     c = pal()
     roots = "".join(f"--{k}: {v}; " for k, v in c.items())
     cars = "".join(f".car.{k}.{n}, .steps .lane i.{k}.{n} {{background-image: {car_svg(k, col)};}}\n"
-                   for k in BODIES for n, col in (("one", "#ffc21a"), ("two", "#f4f7f9")))
+                   for k in BODIES for n, col in (("one", ORANGE), ("two", "#f4f9f6")))
     # Фонт апптай хамт байгаа тул интернэтгүй ажиллана; ₮ тэмдэгт системийн фонтоор гарна
     return (f'<style>@font-face {{font-family: "Golos Text"; src: url("app/static/GolosText.ttf") format("truetype"); '
             f'font-weight: 400 900; font-display: swap;}}\n:root {{{roots}--hills: {hills_svg(c)}; --ger: {ger_svg(c)}; '
-            f'--puff: {CLOUD}; --starry: {STARS}; --meander: {meander(c["blue"])};}}\n{cars}{BASE_CSS}</style>')
+            f'--puff: {CLOUD}; --starry: {STARS}; --meander: {meander(c["brand"])};}}\n{cars}{BASE_CSS}</style>')
 
 
 # ---------------------------------------------------------------- HTML бүрдлүүд
@@ -421,7 +445,50 @@ def verdict(ask, r):
            "fair": t("Зах зээлийн ердийн хүрээнд багтаж байна.", "It is within the usual market range."),
            "bad": t("Үнэ тохирч үзэх эсвэл доорх төстэй заруудтай харьцуулаарай.",
                     "Try negotiating, or compare it with the similar ads below.")}[kind]
-    html(f'<div class="verdict {kind}"><b class="stamp">{word}</b><span>{body} {tip}</span></div>')
+    left, right = "M30 68V34L12 8", "M30 68V34L48 8"
+    lit = {"good": [left], "bad": [right], "fair": [left, right]}[kind]
+    fork = "".join(f'<path class="off" d="{d}"/>' for d in (left, right) if d not in lit) + "".join(f'<path class="on" d="{d}"/>' for d in lit)
+    html(f'<div class="verdict {kind}"><svg class="fork" viewBox="0 0 60 70" aria-hidden="true">{fork}</svg><b class="stamp">{word}</b><span>{body} {tip}</span></div>')
+
+
+SHARE_JS = """
+export default function ({parentElement, data}) {
+  const btn = parentElement.querySelector("button"), out = parentElement.querySelector("input"), say = parentElement.querySelector("span");
+  btn.textContent = data.label; out.value = data.url; out.setAttribute("aria-label", data.label);
+  out.hidden = true; say.textContent = "";
+  const done = () => { say.textContent = data.done; clearTimeout(btn.timer); btn.timer = setTimeout(() => { say.textContent = ""; }, 4000); };
+  btn.onclick = async () => {
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      try { await navigator.share({title: data.text, text: data.text, url: data.url}); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    try { await navigator.clipboard.writeText(data.url); done(); }
+    catch (e) { out.hidden = false; out.select(); say.textContent = data.manual; }
+  };
+}
+"""
+SHARE_CSS = """
+:host {display: block; width: 100%;}
+div {width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; font-family: "Golos Text", sans-serif;}
+button {min-height: 48px; padding: 0 22px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  font: 600 1rem "Golos Text", sans-serif; cursor: pointer; transition: transform .15s, border-color .2s;}
+button:hover {transform: translateY(-2px); border-color: var(--brand);} button:active {transform: scale(.98);}
+button:focus-visible {outline: 3px solid var(--brand); outline-offset: 2px;}
+span {color: var(--muted); font-size: .95rem;}
+input {flex: 1 1 100%; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--ink);}
+input[hidden] {display: none;}
+@media (max-width: 640px) {button {width: 100%;}}
+@media (prefers-reduced-motion: reduce) {button {transition: none;}}
+"""
+
+
+def share(url, text):
+    """Утсан дээр системийн хуваалцах цэс, компьютерт холбоос хуулна."""
+    part = st.components.v2.component("share_result", html="<div><button type='button'></button><span role='status'></span><input readonly hidden></div>",
+                                      css=SHARE_CSS, js=SHARE_JS)
+    part(key="share", data={"url": url, "text": text, "label": t("Үр дүнг хуваалцах", "Share this result"),
+                            "done": t("Холбоос хуулагдлаа", "Link copied"),
+                            "manual": t("Доорх холбоосыг хуулаарай", "Copy the link below")})
 
 
 def reasons(rows):
@@ -470,7 +537,7 @@ def show(fig, height, key, **layout):
     c = pal()
     base = dict(height=height, margin=dict(l=8, r=12, t=12, b=8), plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
                 font=dict(family=FONT, size=13, color=c["muted"]), showlegend=False, dragmode=False, separators=".,",
-                hoverlabel=dict(bgcolor="#12303b", bordercolor="#12303b", font=dict(family=FONT, color="#fff", size=13)))
+                hoverlabel=dict(bgcolor=DEEP, bordercolor=DEEP, font=dict(family=FONT, color="#fff", size=13)))
     fig.update_layout(**{**base, **layout})
     axis = dict(gridcolor=c["line"], zeroline=False, automargin=True, ticks="outside", ticklen=7, tickcolor="rgba(0,0,0,0)")
     fig.update_xaxes(**axis)

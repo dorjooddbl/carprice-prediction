@@ -7,7 +7,7 @@
 
 **Нэр (40 тэмдэгт хүртэл)**
 
-> Авто машины үнэ таамаглах систем
+> Тах: авто машины үнэ таамаглах систем
 
 Богино хувилбар: `Машины үнэ`
 
@@ -39,14 +39,14 @@
 
 **Англи хувилбар (маягтын «англиар мөн бичих» хэсэгт)**
 
-> Name: Mongolia Car Price Estimator
+> Name: Takh: Mongolia Car Price Estimator
 >
 > Short: Is that car ad cheap or overpriced? Check it against 1,479 real ads
 >
 > Pick a car, set its year and mileage, and get its market price in Mongolia. Add the asking price to see whether
 > it is a good deal, compare two cars, or browse ads priced below our estimate. Free, no sign-up.
 
-Англи хувилбарыг шууд нээх холбоос: `https://<таны-апп>.streamlit.app/?lang=en` (шөнийн горим: `&theme=dark`)
+Англи хувилбарыг шууд нээх холбоос: `https://<таны-апп>.streamlit.app/?lang=en` (анхдагч нь шөнийн горим, өдрийнх: `&theme=light`)
 
 **Анхны сэтгэгдэл (launch хийсний дараа өөрөө бичих)**
 
@@ -64,7 +64,7 @@
 | `3-haritsuulah.png` | Хоёр машин харьцуулах |
 | `4-hyamd-zar.png` | Хямд зарууд |
 | `5-utas.png` | Утсан дээрх харагдац (1170×2532) |
-| `6-shono.png` | Шөнийн горим |
+| `6-udur.png` | Өдрийн горим |
 | `7-english.png` | Англи хувилбар |
 
 ## Дараалал

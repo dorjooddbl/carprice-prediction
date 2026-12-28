@@ -1,5 +1,6 @@
 """Апп бүхэлдээ алдаагүй зурагдаж, хэрэглэгчийн гол урсгалууд ажиллаж байгааг шалгана."""
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -127,3 +128,55 @@ def test_language_and_theme_switch_keep_the_car(app):
         app.button(key=key).click().run()
         assert not app.exception
         assert app.session_state.car == before and app.session_state.ask == 55e6
+
+
+def test_dark_is_default_and_light_link_opens_light(app):
+    assert app.session_state.theme == "dark"
+    light = AppTest.from_file(APP, default_timeout=60)
+    light.query_params["theme"] = "light"
+    light.run()
+    assert not light.exception and light.session_state.theme == "light"
+
+
+def test_mileage_box_and_slider_follow_each_other(app):
+    click(app, "Toyota Prius 41")
+    by_key(app.number_input, "kmbox_").set_value(137_250).run()
+    assert app.session_state.car["mileage"] == 137_250 and by_key(app.slider, "km_1").value == 135
+    by_key(app.slider, "km_1").set_value(90).run()
+    assert app.session_state.car["mileage"] == 90_000 and by_key(app.number_input, "kmbox_").value == 90_000
+    by_key(app.number_input, "kmbox_").set_value(137).run()
+    assert "137000 гэж оруулаарай" in page(app)
+    by_key(app.number_input, "kmbox_").set_value(700_000).run()
+    click(app, "Үнийг харах")
+    assert "700,000 км" in page(app)
+
+
+def open_link(link):
+    at = AppTest.from_file(APP, default_timeout=60)
+    for k, v in parse_qsl(urlsplit(link).query):
+        at.query_params[k] = v
+    return at.run()
+
+
+def test_shared_link_opens_the_same_result(app, monkeypatch):
+    import ui
+    links = []
+    monkeypatch.setattr(ui, "share", lambda url, text: links.append(url))
+    click(app, "Toyota Harrier")
+    by_key(app.number_input, "kmbox_").set_value(83_400).run()
+    by_key(app.get("button_group"), "used_1").set_value(True).run()
+    by_key(app.number_input, "ask_").set_value(41.5).run()
+    click(app, "Үнийг харах")
+    by_key(app.selectbox, "color_").set_value("Улаан").run()
+    by_key(app.number_input, "engine_").set_value(3.0).run()
+    other = open_link(links[-1])
+    assert not other.exception and other.session_state.step == 2
+    assert other.session_state.car == app.session_state.car and other.session_state.ask == 41.5e6
+    click(other, "Өөр машин үзэх")  # холбоос дахин нээгдэж эхлэлийг булаахгүй
+    assert other.session_state.step == 0
+
+
+@pytest.mark.parametrize("query", ["brand=Toyota", "brand=X&model=Y", "brand=Toyota&model=Prius 41&year=abc&km=-5&ask=nan&fuel=zzz&engine=inf"])
+def test_broken_shared_link_is_harmless(query):
+    at = open_link("http://x/?" + query)
+    assert not at.exception

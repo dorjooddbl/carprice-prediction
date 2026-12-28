@@ -2,13 +2,13 @@
 enableStaticServing = true
 
 [theme]
-base = "light"
-primaryColor = "#1f7fd0"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f3f4f6"
-textColor = "#12303b"
-borderColor = "#d3d7dc"
-linkColor = "#1b64be"
+base = "dark"
+primaryColor = "#17916a"
+backgroundColor = "#071c15"
+secondaryBackgroundColor = "#153529"
+textColor = "#e9f7ef"
+borderColor = "#25483b"
+linkColor = "#45cf95"
 font = "Golos Text, sans-serif"
 headingFont = "Golos Text, sans-serif"
 baseRadius = "6px"

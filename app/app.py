@@ -9,6 +9,7 @@ widget бүрийг түүнээс сэргээнэ (seed).
 import json
 import sys
 from pathlib import Path
+from urllib.parse import urlencode
 
 import numpy as np
 import pandas as pd
@@ -23,15 +24,16 @@ from ad_parser import parse_ad  # noqa: E402
 from predict import (compare_cars, explain, load_bundle, predict_many, predict_price, reliability,  # noqa: E402
                      similar_listings)
 
-st.set_page_config(page_title="Машины үнэ мэдэх", page_icon=str(ROOT / "app" / "static" / "icon.png"), layout="wide",
+st.set_page_config(page_title="Тах: машины үнэ мэдэх", page_icon=str(ROOT / "app" / "static" / "icon.png"), layout="wide",
                    initial_sidebar_state="collapsed")
 S = st.session_state
-# Хэл, горим холбоост хадгалагдана (?lang=en&theme=dark): refresh хийх, хуваалцахад хэвээр үлдэнэ
+# Хэл, горим холбоост хадгалагдана (?lang=en&theme=light): refresh хийх, хуваалцахад хэвээр үлдэнэ
 S.setdefault("lang", "en" if st.query_params.get("lang") == "en" else "mn")
-S.setdefault("theme", "dark" if st.query_params.get("theme") == "dark" else "light")
+S.setdefault("theme", "light" if st.query_params.get("theme") == "light" else "dark")
 ui.html(ui.css())
 FIG_DIR = ROOT / "reports" / "figures"
 THIS_YEAR = 2026  # өгөгдөл цуглуулсан он; загвар насыг үүнээс тооцдог тул өгөгдөл шинэчлэхэд хамт солино
+MAX_KM = 999_999
 OTHER = "Бусад"  # өгөгдөлд олон өөр загварыг нэгтгэсэн нэр
 
 
@@ -110,11 +112,11 @@ def new_car(brand, model, **known):
     car = dict(bundle["defaults"].get(f"{brand} {model}", {}))
     car = {k: v for k, v in car.items() if not missing(v)}
     car.update(brand=brand, model=model, year=int(X.year.median()) if len(X) else 2015, import_year=THIS_YEAR,
-               mileage=120_000 if missing(km) else int(km))
+               mileage=120_000 if missing(km) else int(round(km / 5000) * 5000))
     car.update({k: v for k, v in known.items() if k != "price" and not missing(v)})
     car["year"] = clip(int(car["year"]), 1990, THIS_YEAR)
     car["import_year"] = clip(int(car["import_year"]), car["year"], THIS_YEAR)
-    car["mileage"] = clip(int(round(car["mileage"] / 5000) * 5000), 0, 500_000)
+    car["mileage"] = clip(int(car["mileage"]), 0, MAX_KM)
     return car
 
 
@@ -137,6 +139,30 @@ def seed(key, value):
     return key
 
 
+def mileage(car, key):
+    """Гүйлтийг яг тоогоор бичих эсвэл гулсуулж сонгоно. Хоёр widget бие биеэ дагана."""
+    box, bar = f"kmbox_{key}", f"km_{key}"
+    on_bar = lambda km: min(int(round(km / 5000) * 5), 500)  # noqa: E731
+    seed(box, car["mileage"])
+    seed(bar, on_bar(car["mileage"]))
+
+    def typed():
+        if S[box] is None:  # талбарыг хоосолбол өмнөх утга хэвээр
+            S[box] = car["mileage"]
+        S[bar] = on_bar(S[box])
+
+    def dragged():
+        S[box] = S[bar] * 1000
+    with st.container(key=f"mileage_{key}", gap="small"):
+        km = st.number_input(t("Хэдэн км явсан бэ?", "How far has it been driven? (km)"), 0, MAX_KM, step=5000, key=box, on_change=typed)
+        st.slider(t("Гүйлт, мянган км", "Mileage, thousand km"), 0, 500, step=5, format=t("%d мянган км", "%d thousand km"), key=bar,
+                  on_change=dragged, label_visibility="collapsed")
+    if 0 < km < 1000 and car["year"] <= THIS_YEAR - 3:
+        ui.note(t(f"{km} мянган км гэж бичих гэсэн бол {km * 1000} гэж оруулаарай.",
+                  f"If you meant {km} thousand km, enter {km * 1000}."))
+    return km
+
+
 def usage(car, key):
     """Он, гүйлт, Монголд унасан эсэх. Өөрчилсөн шинэ dict буцаана."""
     car = dict(car)
@@ -146,10 +172,7 @@ def usage(car, key):
     lo, hi = S.setdefault(f"span_{key}", (lo, hi))
     if lo < hi:
         car["year"] = st.slider(t("Хэдэн онд үйлдвэрлэсэн бэ?", "What year was it made?"), lo, hi, key=seed(f"year_{key}", clip(car["year"], lo, hi)))
-    km = st.slider(t("Хэдэн км явсан бэ?", "How far has it been driven?"), 0, 500, step=5,
-                   format=t("%d мянган км", "%d thousand km"),
-                   key=seed(f"km_{key}", car["mileage"] // 1000))
-    car["mileage"] = km * 1000
+    car["mileage"] = mileage(car, key)
     if car["year"] >= THIS_YEAR:  # энэ оны машин зөвхөн энэ онд орж ирсэн байж болно
         car["import_year"] = THIS_YEAR
         return car
@@ -179,6 +202,55 @@ def ask_price(key):
     S.ask = v * 1e6 if v else None
 
 
+# Загварын түгээмэл утга мэдэгдэхгүй үед хэрэглэх утга
+SPEC_FALLBACK = {"fuel": "Бензин", "drive": "Урдаа FWD", "body": "Суудлын тэрэг", "steering": "Буруу", "gearbox": "Автомат",
+                 "color": "Цагаан", "condition": "Тодорхойгүй", "leasing": "Тодорхойгүй", "city": "Улаанбаатар",
+                 "district": "Хан-Уул"}
+SHARED_FIELDS = [*SPEC_FALLBACK, "interior"]
+
+
+def share_link(car, ask):
+    """Энэ машин, үнийг нээх холбоос. Урт болгохгүйн тулд түгээмэл утгаас өөр үзүүлэлтийг л оруулна."""
+    usual = new_car(car["brand"], car["model"])
+    q = {"brand": car["brand"], "model": car["model"], "year": car["year"], "import": car["import_year"], "km": car["mileage"]}
+    if ask:
+        q["ask"] = f"{ask / 1e6:g}"
+    for f in SHARED_FIELDS:
+        v = car.get(f)
+        if v and v != usual.get(f, SPEC_FALLBACK.get(f)) and not (f == "district" and v not in opt["district"]):
+            q[f] = ui.VALUES_EN.get(v, v)
+    for f in ("engine", "doors"):
+        if not missing(car.get(f)) and car[f] != usual.get(f):
+            q[f] = f"{car[f]:g}"
+    q.update({k: v for k, v in (("lang", S.lang), ("theme", S.theme)) if v not in ("mn", "dark")})
+    # Streamlit Cloud апп-ыг дотоод замд (/~/+/) ажиллуулдаг, хуваалцах хаягт хэрэггүй
+    base = (st.context.url or "").split("?")[0].split("/~/")[0].rstrip("/")
+    return f"{base}/?{urlencode(q)}"
+
+
+def open_shared():
+    """Хуваалцсан холбоосоор орж ирвэл шууд үр дүнг нээнэ. Буруу утгыг үл тоомсорлоно."""
+    q = st.query_params.to_dict()
+    if S.get("opened") or q.get("model") not in opt["brand_models"].get(q.get("brand"), []):
+        return
+    S.opened = True
+
+    def num(name, lo, hi):
+        try:
+            v = float(q[name])
+            return clip(v, lo, hi) if np.isfinite(v) else None
+        except (KeyError, ValueError):
+            return None
+    known = {"year": num("year", 1990, THIS_YEAR), "import_year": num("import", 1990, THIS_YEAR), "mileage": num("km", 0, MAX_KM),
+             "engine": num("engine", 0, 8), "doors": num("doors", 2, 6)}
+    for f in SHARED_FIELDS:
+        known[f] = next((v for v in opt[f] if f in q and q[f] in (v, ui.VALUES_EN.get(v))), None)
+    ask = num("ask", 0.1, 3000)
+    begin(new_car(q["brand"], q["model"], **known), ask=ask * 1e6 if ask else None, step=2)
+    for k in set(q) - {"lang", "theme"}:  # машинаа өөрчилсний дараа хаяг хуучирч үлдэхгүй
+        del st.query_params[k]
+
+
 def specs(car, key):
     """Мотор, хөтлөгч зэрэг нарийн үзүүлэлт."""
     car = dict(car)
@@ -190,15 +262,15 @@ def specs(car, key):
     if car.get("fuel") != "Цахилгаан":
         car["engine"] = st.number_input(t("Мотор (литр)", "Engine (litres)"), 0.0, 8.0, step=0.1, format="%.1f",
                                         key=seed(f"engine_{key}", clip(float(car.get("engine") or 2.0), 0.0, 8.0)))
-    one(t("Түлш", "Fuel"), "fuel", "Бензин")
-    one(t("Хөтлөгч", "Drivetrain"), "drive", "Урдаа FWD")
-    one(t("Төрөл", "Body type"), "body", "Суудлын тэрэг")
-    one(t("Хүрд", "Steering"), "steering", "Буруу")
-    one(t("Хурдны хайрцаг", "Gearbox"), "gearbox", "Автомат")
-    one(t("Гадна өнгө", "Colour"), "color", "Цагаан")
-    one(t("Нөхцөл", "Condition"), "condition", "Тодорхойгүй")
-    one(t("Лизинг", "Leasing"), "leasing", "Тодорхойгүй")
-    one(t("Хот, аймаг", "City or province"), "city", "Улаанбаатар")
+    one(t("Түлш", "Fuel"), "fuel", SPEC_FALLBACK["fuel"])
+    one(t("Хөтлөгч", "Drivetrain"), "drive", SPEC_FALLBACK["drive"])
+    one(t("Төрөл", "Body type"), "body", SPEC_FALLBACK["body"])
+    one(t("Хүрд", "Steering"), "steering", SPEC_FALLBACK["steering"])
+    one(t("Хурдны хайрцаг", "Gearbox"), "gearbox", SPEC_FALLBACK["gearbox"])
+    one(t("Гадна өнгө", "Colour"), "color", SPEC_FALLBACK["color"])
+    one(t("Нөхцөл", "Condition"), "condition", SPEC_FALLBACK["condition"])
+    one(t("Лизинг", "Leasing"), "leasing", SPEC_FALLBACK["leasing"])
+    one(t("Хот, аймаг", "City or province"), "city", SPEC_FALLBACK["city"])
     if car["city"] == "Улаанбаатар":  # дүүрэг зөвхөн УБ-д утгатай
         car["district"] = car.get("district") if car.get("district") in opt["district"] else "Хан-Уул"
     else:
@@ -281,7 +353,8 @@ def step_details():
             ui.note(t("Зараас бөглөлөө. Зөв эсэхийг хараад үргэлжлүүлээрэй.", "Filled in from the ad. Check it and continue."))
         S.car = usage(S.car, S.n)
         ask_price(S.n)
-        a, b = st.columns([1, 2])
+        with st.container(key="nav"):
+            a, b = st.columns([1, 2])
         a.button(t("Буцах", "Back"), on_click=go_to, args=(0,), width="stretch")
         b.button(t("Үнийг харах", "Show the price"), type="primary", on_click=go_to, args=(2,), width="stretch")
 
@@ -305,12 +378,13 @@ def step_result():
         ui.price_road(car, r, ask)
         if ask:
             ui.verdict(ask, r)
+        ui.share(share_link(car, ask), f"{title(car)}: {ui.mil(r['price'])}")
         with ui.panel("why"):
             st.subheader(t("Энэ үнэ яаж гарсан бэ?", "How did we get this price?"))
             base, parts, _ = c_explain(car, 5)
-            ui.note(t(f"Манай өгөгдлийн жишиг машин {ui.mil(base)}. Таны машиныг түүнээс юу үнэтэй (цэнхэр), "
-                      "юу хямд (улаан) болгосон бэ:",
-                      f"The baseline car in our data is {ui.mil(base)}. This is what makes yours worth more (blue) or less (red):"))
+            ui.note(t(f"Манай өгөгдлийн жишиг машин {ui.mil(base)}. Таны машиныг түүнээс юу үнэтэй (ногоон), "
+                      "юу хямд (улбар шар) болгосон бэ:",
+                      f"The baseline car in our data is {ui.mil(base)}. This is what makes yours worth more (green) or less (orange):"))
             ui.reasons([(*feature(n, car), v) for n, v, _ in parts])
     with ui.panel("similar"):
         near = similar_listings(car, bundle, n=8)
@@ -325,20 +399,22 @@ def step_result():
         xs = sorted({*range(0, max(300_000, car["mileage"]) + 1, 20_000), car["mileage"]})
         P = c_many([{**car, "mileage": k} for k in xs])
         fig = go.Figure()
-        fig.add_scatter(x=[k / 1000 for k in xs], y=P.price / 1e6, mode="lines", line=dict(color=ui.pal()["blue"], width=3),
+        fig.add_scatter(x=[k / 1000 for k in xs], y=P.price / 1e6, mode="lines", line=dict(color=ui.pal()["brand"], width=3),
                         hovertemplate=t("%{x:.0f} мянган км<br><b>%{y:,.1f} сая ₮</b>", "%{x:.0f}k km<br><b>₮%{y:,.1f}M</b>") + "<extra></extra>")
         fig.add_scatter(x=[car["mileage"] / 1000], y=[r["price"] / 1e6], mode="markers+text", hoverinfo="skip",
                         text=[t("<b>Таны машин</b>", "<b>Your car</b>")], textposition="top right" if car["mileage"] < 200_000 else "top left",
                         textfont=dict(color=ui.pal()["ink"], size=14),
-                        marker=dict(size=16, color="#ffc21a", line=dict(color="#12303b", width=2)))
+                        marker=dict(size=16, color=ui.ORANGE, line=dict(color=ui.DEEP, width=2)))
         fig.update_xaxes(ticksuffix=t(" мян.км", "k km"), nticks=4, tickangle=0, showgrid=False)
         fig.update_yaxes(ticksuffix=t(" сая", "M"), nticks=5)
         ui.show(fig, 300, "km_curve")
 
 
 # ================================================================ Хуудас
+open_shared()
 with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center", key="top"):
-    ui.html(f'<div class="brand" role="heading" aria-level="1"><i></i>{t("Авто машины үнэ таамаглах систем", "Mongolia Car Price Estimator")}</div>')
+    ui.html(f'<div class="brand" role="heading" aria-level="1"><i></i><div><b>{t("Тах", "Takh")}</b>'
+            f'<small>{t("Авто машины үнэ таамаглах систем", "Mongolia Car Price Estimator")}</small></div></div>')
     with st.container(horizontal=True, width="content", gap="small", key="prefs"):
         st.button("EN" if S.lang == "mn" else "МН", key="lang_btn", on_click=switch, args=("lang", "en" if S.lang == "mn" else "mn"),
                   help=t("Switch to English", "Монгол хэл рүү шилжих"))
@@ -382,7 +458,7 @@ with tab_duel:
             n_hi = 2 if gap > 0 else 1
             who = t(f"{n_hi}-р машин", f"Car {n_hi}") if same else label((hi_car["brand"], hi_car["model"]))
             st.subheader(t(f"{who} {ui.mil(abs(gap))}-өөр үнэтэй", f"{who} is worth {ui.mil(abs(gap))} more"))
-            ui.note(t("Яагаад гэвэл (цэнхэр нь зөрүүг нэмсэн, улаан нь багасгасан):", "Here is why (blue adds to the gap, red reduces it):"))
+            ui.note(t("Яагаад гэвэл (ногоон нь зөрүүг нэмсэн, улбар шар нь багасгасан):", "Here is why (green adds to the gap, orange reduces it):"))
             ui.reasons([(feature(n, hi_car)[0],
                          "" if feature(n, hi_car)[1] == feature(n, lo_car)[1]
                          else f"{feature(n, hi_car)[1]} / {feature(n, lo_car)[1]}", v)
