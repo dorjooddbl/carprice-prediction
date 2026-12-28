@@ -87,3 +87,34 @@ def similar_listings(car: dict, bundle=None, year_window=2, n=12):
     near = near.assign(_d=(near.year - int(car["year"])).abs() * 50_000
                        + (near.mileage.fillna(near.mileage.median()) - (car.get("mileage") or 0)).abs())
     return near.sort_values("_d").drop(columns="_d").head(n)
+
+
+# Загварын зарын тоогоор найдвартай байдлын түвшин: (доод тоо, нэр)
+LEVELS = [(20, "Өндөр"), (3, "Дунд"), (0, "Бага")]
+
+
+def reliability(brand, model, bundle=None):
+    """Тухайн загварын зарын тоо хэр олон байгаагаас хамаарсан бодит нарийвчлал.
+    Ижил түвшний бүх зарын out-of-fold алдаа, интервалын хамралтаас тооцно."""
+    L = (bundle or load_bundle())["listings"]
+    counts = L.groupby(["brand", "model"]).price.transform("size")
+    n = int(((L.brand == brand) & (L.model == model)).sum())
+    i = next(i for i, (lo, _) in enumerate(LEVELS) if n >= lo)
+    upper = LEVELS[i - 1][0] if i else np.inf
+    G = L[(counts >= LEVELS[i][0]) & (counts < upper)]
+    return {"n": n, "level": LEVELS[i][1],
+            "median_ape": float(((G.price - G.pred).abs() / G.price).median() * 100),
+            "coverage": float(G.price.between(G.low, G.high).mean() * 100)}
+
+
+def compare_cars(a: dict, b: dict, bundle=None):
+    """B − A үнийн зөрүүг шинж чанар бүрд хуваарилах → [(нэр, ₮)], том нь эхэндээ.
+    SHAP нь log(үнэ) дээр нэмэгддэг тул логарифм дунджаар үржүүлж ₮-д шилжүүлнэ;
+    ингэснээр хувь нэмрүүдийн нийлбэр үнийн зөрүүтэй яг тэнцэнэ."""
+    bd = bundle or load_bundle()
+    sv, base = shap_values(bd["model"], to_features([a, b], bd))
+    logs = sv.sum(axis=1).to_numpy() + np.asarray(base, dtype=float)
+    pa, pb = np.exp(logs)
+    weight = pa if np.isclose(logs[0], logs[1]) else (pb - pa) / (logs[1] - logs[0])
+    d = (sv.iloc[1] - sv.iloc[0]).rename(LABELS) * weight
+    return [(k, float(d[k])) for k in d.abs().sort_values(ascending=False).index]

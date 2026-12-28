@@ -1,10 +1,21 @@
+[server]
+enableStaticServing = true
+
 [theme]
 base = "light"
-primaryColor = "#2f6db5"
+primaryColor = "#1b1f24"
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f3f6fa"
-textColor = "#1c2733"
-font = "sans serif"
+secondaryBackgroundColor = "#f3f4f6"
+textColor = "#1b1f24"
+borderColor = "#d3d7dc"
+linkColor = "#1b64be"
+font = "Golos Text, sans-serif"
+headingFont = "Golos Text, sans-serif"
+baseRadius = "6px"
+showWidgetBorder = true
+
+[browser]
+gatherUsageStats = false
 
 [client]
 toolbarMode = "minimal"

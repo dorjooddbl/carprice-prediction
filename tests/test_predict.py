@@ -1,6 +1,6 @@
 import numpy as np
 
-from predict import explain, predict_many, predict_price, similar_listings
+from predict import compare_cars, explain, predict_many, predict_price, reliability, similar_listings
 
 
 def test_prediction_is_sane(bundle, prius):
@@ -36,3 +36,19 @@ def test_shap_steps_add_up(bundle, prius):
 def test_similar_listings_same_model(bundle, prius):
     sim = similar_listings(prius, bundle)
     assert len(sim) > 0 and (sim.model == "Prius 41").all()
+
+
+def test_reliability_drops_for_rare_models(bundle):
+    counts = bundle["listings"].groupby(["brand", "model"]).size()
+    common = reliability(*counts.idxmax(), bundle)
+    rare = reliability(*counts.idxmin(), bundle)
+    assert (common["level"], rare["level"]) == ("Өндөр", "Бага")
+    assert common["median_ape"] < rare["median_ape"]
+    assert common["coverage"] > rare["coverage"]
+
+
+def test_compare_contributions_add_up(bundle, prius):
+    other = {**prius, "year": 2018, "mileage": 60_000}
+    diff = predict_price(other, bundle)["price"] - predict_price(prius, bundle)["price"]
+    assert np.isclose(sum(v for _, v in compare_cars(prius, other, bundle)), diff, rtol=1e-2)
+    assert all(abs(v) < 1 for _, v in compare_cars(prius, prius, bundle))
