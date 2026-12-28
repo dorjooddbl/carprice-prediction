@@ -48,7 +48,7 @@ VALUES_EN = {
     "Хувь лизингтэй": "Private leasing",
     "Улаанбаатар": "Ulaanbaatar", "Дархан-Уул": "Darkhan-Uul", "Дорноговь": "Dornogovi", "Орхон": "Orkhon",
     "Сэлэнгэ": "Selenge", "Сүхбаатар": "Sükhbaatar", "Хэнтий": "Khentii", "Өвөрхангай": "Övörkhangai",
-    "Өмнөговь": "Ömnögovi",
+    "Өмнөговь": "Ömnögovi", "Төв": "Töv", "Дундговь": "Dundgovi", "Дорнод": "Dornod",
     "Цагаан": "White", "Хар": "Black", "Саарал": "Grey", "Мөнгөлөг": "Silver", "Улаан": "Red", "Хөх": "Blue",
     "Цэнхэр": "Light blue", "Ногоон": "Green", "Шар": "Yellow", "Бор": "Brown", "Шаргал": "Beige", "Ягаан": "Pink",
     "Нил ягаан": "Purple", "Алтлаг": "Gold", "Улбар шар": "Orange", "Бусад": "Other", "Цагаан шар": "Cream",

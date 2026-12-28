@@ -13,7 +13,7 @@
 
 **Богино тайлбар (80 тэмдэгт хүртэл)**
 
-> Машины зарын үнэ хямд уу, үнэтэй юу гэдгийг 1,318 бодит зартай харьцуулж хэлнэ
+> Машины зарын үнэ хямд уу, үнэтэй юу гэдгийг 1,479 бодит зартай харьцуулж хэлнэ
 
 **Туршиж үзэх холбоос:** `https://<таны-апп>.streamlit.app`
 **Хандалт:** Хүн бүрд нээлттэй
@@ -34,14 +34,14 @@
 > - Монгол, англи хэлтэй, өдөр ба шөнийн горимтой
 > - Ховор машинд таамаглал хэр найдвартайг ил хэлнэ
 >
-> Загварыг 2026 оны 11-р сарын 1,318 зар дээр сургасан. Тестийн зар дээрх голч алдаа 11%. Бүртгэл шаардахгүй,
+> Загварыг 2026 оны 11, 12-р сарын 1,479 зар дээр сургасан. Тестийн зар дээрх голч алдаа 14%. Бүртгэл шаардахгүй,
 > үнэгүй.
 
 **Англи хувилбар (маягтын «англиар мөн бичих» хэсэгт)**
 
 > Name: Mongolia Car Price Estimator
 >
-> Short: Is that car ad cheap or overpriced? Check it against 1,318 real ads
+> Short: Is that car ad cheap or overpriced? Check it against 1,479 real ads
 >
 > Pick a car, set its year and mileage, and get its market price in Mongolia. Add the asking price to see whether
 > it is a good deal, compare two cars, or browse ads priced below our estimate. Free, no sign-up.

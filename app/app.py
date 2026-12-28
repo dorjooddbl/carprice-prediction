@@ -316,8 +316,8 @@ def step_result():
         near = similar_listings(car, bundle, n=8)
         st.subheader(t("Төстэй машин хэдээр зарагдаж байна вэ?", "What do similar cars sell for?"))
         if len(near):
-            ui.note(t("2026 оны 11-р сарын бодит зарууд. Дарвал зар нь нээгдэнэ, зарим нь аль хэдийн зарагдсан байж болно.",
-                      "Real ads from November 2026. Click one to open it; some may already be sold."))
+            ui.note(t("2026 оны 11, 12-р сарын бодит зарууд. Дарвал зар нь нээгдэнэ, зарим нь аль хэдийн зарагдсан байж болно.",
+                      "Real ads from November and December 2026. Click one to open it; some may already be sold."))
             ui.ads(near)
         else:
             ui.note(t("Төстэй зар олдсонгүй.", "No similar ads found."))
@@ -393,9 +393,9 @@ with tab_duel:
 # ================================================================ Хямд зарууд
 with tab_deals:
     st.header(t("Тооцсон үнээсээ хямд зарууд", "Ads priced below our estimate"))
-    ui.note(t("2026 оны 11-р сарын зараас зах зээлийн үнээсээ доогуур байсныг нь түүв. Хэт хямд бол осол, эвдрэлтэй эсвэл "
+    ui.note(t("2026 оны 11, 12-р сарын зараас зах зээлийн үнээсээ доогуур байсныг нь түүв. Хэт хямд бол осол, эвдрэлтэй эсвэл "
               "зар нь алдаатай байж болзошгүй тул машиныг заавал биечлэн үзээрэй.",
-              "Ads from November 2026 that were priced below the market. A very low price can mean damage, an accident or a "
+              "Ads from November and December 2026 that were priced below the market. A very low price can mean damage, an accident or a "
               "mistake in the ad, so always inspect the car in person."))
     with ui.panel("filter"):
         f1, f2 = st.columns(2, gap="medium")
@@ -425,7 +425,7 @@ with tab_about:
     with ui.panel("quality"):
         ui.stats([(t(f"10 зарын {round(M['within']['20'] * 10)}", f"{round(M['within']['20'] * 10)} in 10 ads"), t("нь бидний тооцсон үнээс 20%-иас бага зөрсөн", "were within 20% of our estimate")),
                   (f"{tm['Медиан APE %']:.0f}%", t("ердийн зөрүү (голч алдаа)", "typical (median) error")),
-                  (f"{M['n_rows']:,}", t("зар дээр суралцсан, 2026 оны 11-р сар", "ads used for training, November 2026"))])
+                  (f"{M['n_rows']:,}", t("зар дээр суралцсан, 2026 оны 11, 12-р сар", "ads used for training, November–December 2026"))])
         ui.note(t("Программын урьд нь хараагүй зарууд дээр шалгасан үр дүн.", "Measured on ads the model had never seen."))
     with ui.panel("rare"):
         st.subheader(t("Түгээмэл машинд сайн, ховор машинд муу", "Good for common cars, weak for rare ones"))
@@ -470,7 +470,7 @@ with tab_about:
                 g[i % 2].image(str(FIG_DIR / f"{f}.png"), caption=cap, width="stretch")
 
 ui.html('<div class="pattern" style="margin-top: 1.4rem"></div><div class="foot">' + t(
-    "Үнэ нь 2026 оны 11-р сарын зарын үнэд суурилсан таамаглал бөгөөд албан ёсны үнэлгээ, санхүүгийн зөвлөгөө биш. "
+    "Үнэ нь 2026 оны 11, 12-р сарын зарын үнэд суурилсан таамаглал бөгөөд албан ёсны үнэлгээ, санхүүгийн зөвлөгөө биш. "
     "Энэ төсөл unegui.mn-тэй албан ёсны холбоогүй.",
-    "Prices are estimates based on ads from November 2026, not an official valuation or financial advice. "
+    "Prices are estimates based on ads from November and December 2026, not an official valuation or financial advice. "
     "This project is not affiliated with unegui.mn.") + "</div>")
