@@ -31,10 +31,22 @@
 > - Үнэ яаж гарсныг энгийн үгээр тайлбарлана
 > - Хоёр машиныг зэрэгцүүлж, зөрүү нь юунаас болсныг харуулна
 > - Тооцсон үнээсээ хямд заруудыг төсвөөр нь шүүж олно
+> - Монгол, англи хэлтэй, өдөр ба шөнийн горимтой
 > - Ховор машинд таамаглал хэр найдвартайг ил хэлнэ
 >
 > Загварыг 2026 оны 11-р сарын 1,318 зар дээр сургасан. Тестийн зар дээрх голч алдаа 11%. Бүртгэл шаардахгүй,
 > үнэгүй.
+
+**Англи хувилбар (маягтын «англиар мөн бичих» хэсэгт)**
+
+> Name: Mongolia Car Price Estimator
+>
+> Short: Is that car ad cheap or overpriced? Check it against 1,318 real ads
+>
+> Pick a car, set its year and mileage, and get its market price in Mongolia. Add the asking price to see whether
+> it is a good deal, compare two cars, or browse ads priced below our estimate. Free, no sign-up.
+
+Англи хувилбарыг шууд нээх холбоос: `https://<таны-апп>.streamlit.app/?lang=en` (шөнийн горим: `&theme=dark`)
 
 **Анхны сэтгэгдэл (launch хийсний дараа өөрөө бичих)**
 
@@ -52,6 +64,8 @@
 | `3-haritsuulah.png` | Хоёр машин харьцуулах |
 | `4-hyamd-zar.png` | Хямд зарууд |
 | `5-utas.png` | Утсан дээрх харагдац (1170×2532) |
+| `6-shono.png` | Шөнийн горим |
+| `7-english.png` | Англи хувилбар |
 
 ## Дараалал
 

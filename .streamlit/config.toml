@@ -3,10 +3,10 @@ enableStaticServing = true
 
 [theme]
 base = "light"
-primaryColor = "#1b1f24"
+primaryColor = "#1f7fd0"
 backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#f3f4f6"
-textColor = "#1b1f24"
+textColor = "#12303b"
 borderColor = "#d3d7dc"
 linkColor = "#1b64be"
 font = "Golos Text, sans-serif"
