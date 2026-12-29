@@ -53,7 +53,11 @@ class MonoLGBM(LGBMRegressor):
 
 
 class MonoCat(CatBoostRegressor):
-    """Ангиллын хувьсагчтай шууд ажилладаг, monotonic CatBoost."""
+    """Ангиллын хувьсагчтай шууд ажилладаг, monotonic CatBoost.
+
+    CatBoost monotone_constraints-тай үед бүх таамаглалыг тогтмол доогуур гаргадаг (энэ өгөгдөлд log үнээр −0.18,
+    өөрөөр хэлбэл ~16% хямд; хязгаарлалтгүй үед 0). Сургалтын дундаж үлдэгдлийг загварын суурь утгад (bias) нэмнэ.
+    Тогтмол тоо нэмэх нь monotonic чанарыг өөрчлөхгүй."""
 
     @staticmethod
     def _prep(X):
@@ -73,7 +77,10 @@ class MonoCat(CatBoostRegressor):
         saved = self._init_params.get("monotone_constraints")
         self._init_params["monotone_constraints"] = [mono_of(c) for c in X.columns]
         try:
-            return super().fit(X, y, cat_features=self._cats(X), **kw)
+            super().fit(X, y, cat_features=self._cats(X), **kw)
+            scale, bias = self.get_scale_and_bias()
+            self.set_scale_and_bias(scale, bias + float(np.mean(np.asarray(y) - super().predict(X))))
+            return self
         finally:
             if saved is None:
                 self._init_params.pop("monotone_constraints", None)

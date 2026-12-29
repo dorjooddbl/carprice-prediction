@@ -17,7 +17,6 @@ from pathlib import Path
 
 import joblib
 import numpy as np
-import pandas as pd
 from sklearn.base import clone
 from sklearn.ensemble import VotingRegressor
 from sklearn.model_selection import KFold, cross_val_predict, train_test_split
@@ -58,6 +57,20 @@ def evaluate(model, df):
             "MAPE %": float(ape.mean()), "Медиан APE %": float(np.median(ape))}
 
 
+def car_defaults(df):
+    """Загвар бүрийн түгээмэл үзүүлэлт (апп-ын анхны утга). Бодит зар байхгүй талбарыг брэндийн, тэр ч байхгүй бол
+    нийт зарын түгээмэл утгаар нөхнө."""
+    mode = lambda s: s.mode().iloc[0] if s.notna().any() else None  # noqa: E731
+    how = {"engine": "median", "doors": "median", **dict.fromkeys(["body", "drive", "fuel", "steering"], mode)}
+    cars = df.assign(car=df.brand + " " + df.model)
+    out, brand = cars.groupby("car").agg(how), df.groupby("brand").agg(how)
+    owner = cars.groupby("car").brand.first()
+    for c in how:
+        whole = df[c].median() if how[c] == "median" else mode(df[c])
+        out[c] = out[c].fillna(owner.map(brand[c])).fillna(whole)
+    return out.to_dict("index")
+
+
 def build_bundle(model, df, model_name):
     bc, mc = counts(df)
     X = add_features(df, bc, mc)[FEATURES]
@@ -69,10 +82,7 @@ def build_bundle(model, df, model_name):
 
     options = {c: sorted(df[c].dropna().unique().tolist()) for c in OPTION_COLS}
     options["brand_models"] = {b: sorted(g.model.unique().tolist()) for b, g in df.groupby("brand")}
-    g = df.assign(car=df.brand + " " + df.model).groupby("car")
-    mode = lambda s: s.mode().iloc[0] if s.notna().any() else None  # noqa: E731
-    defaults = pd.DataFrame({"engine": g["engine"].median(), "doors": g["doors"].median(),
-                             **{c: g[c].agg(mode) for c in ["body", "drive", "fuel", "steering"]}}).to_dict("index")
+    defaults = car_defaults(df)
     listings = df[LISTING_COLS].copy()
     listings["pred"] = np.exp(oof)
     listings["low"], listings["high"] = conformal_interval(oof, conf)

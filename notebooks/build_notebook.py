@@ -385,10 +385,8 @@ conf_all = fit_conformal(oof_all, y_all, alpha=0.2, n_bins=4)
 
 options = {c: sorted(df[c].dropna().unique().tolist()) for c in ['fuel','gearbox','steering','drive','body','color','interior','condition','leasing','city','district']}
 options['brand_models'] = {b: sorted(g.model.unique().tolist()) for b, g in df.groupby('brand')}
-g = df.assign(car=df.brand+' '+df.model).groupby('car')
-mode = lambda s: s.mode().iloc[0] if s.notna().any() else None
-defaults = pd.DataFrame({'engine': g['engine'].median(), 'doors': g['doors'].median(),
-                         **{c: g[c].agg(mode) for c in ['body', 'drive', 'fuel', 'steering']}}).to_dict('index')
+from train import car_defaults
+defaults = car_defaults(df)
 listings = df[['brand','model','year','import_year','mileage','engine','fuel','body','drive','color','city','district','price','url']].copy()
 # Зар бүрийн out-of-fold таамаглал (тухайн зарыг хараагүй загвараар) — апп-д «хямд зар» илрүүлэхэд
 listings['pred'] = np.exp(oof_all)

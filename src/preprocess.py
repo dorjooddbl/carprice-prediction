@@ -61,6 +61,53 @@ def load_raw(path):
     return df.rename(columns=RENAME)
 
 
+GUESSED = "Таамгаар нөхсөн талбарууд"  # зарт бичээгүй тул цуглуулах үед таамгаар бөглөсөн баганын нэрс
+# Бодит зараас кузов нь мэдэгдээгүй, таамаг нь илт буруу байсан загварууд
+KNOWN_BODY = {
+    **dict.fromkeys(["Audi A4", "BMW 6-сери", "Porsche Panamera", "Subaru Liberty", "Toyota Avensis", "Toyota Mark",
+                     "Toyota Prius 35", "Toyota Runx", "Toyota Windom"], "Суудлын тэрэг"),
+    **dict.fromkeys(["Mercedes-Benz B-Class", "Nissan Vanette", "Toyota Townace", "Toyota bB"], "Гэр бүлийн"),
+}
+
+
+def drop_guesses(df):
+    """Таамгаар нөхсөн утгыг бодит мэт сургахгүй: өнгө, хүрд, хаалгыг хоосолно. Кузов, хөтлөгч нь загвараас
+    хамаардаг тул ижил загварын БОДИТ заруудын түгээмэл утгаар солино, байхгүй бол хоосон үлдээнэ."""
+    if GUESSED not in df:
+        return df, 0
+    df = df.reset_index(drop=True)
+    notes = df[GUESSED].fillna("")
+    car = df["brand"].astype(str) + " " + df["model"].astype(str)
+    for label in ["Хүрдний байрлал", "Гадна өнгө", "Дотор өнгө", "Хаалга", "Хөтлөгч", "Төрөл"]:
+        c, m = RENAME[label], notes.str.contains(label, regex=False)
+        old = df[c].copy()
+        df[c] = df[c].mask(m)
+        if c in ("drive", "body"):
+            real = df[df["model"] != "Бусад"].groupby(car)[c].agg(lambda v: v.mode().iloc[0] if v.notna().any() else None)
+            fill = car.map(real)
+            if c == "body":  # үлдсэн нь жийп гэсэн зөв таамгууд, харин «Бусад» загвар тодорхойгүй хэвээр
+                fill = fill.fillna(car.map(KNOWN_BODY)).fillna(old.where(df["model"] != "Бусад"))
+            df.loc[m, c] = fill[m]
+    return df.drop(columns=GUESSED), int((notes != "").sum())
+
+
+def fix_engine(df):
+    """Зарын эзний бичилтийн алдаа: 0.4 л Land Cruiser, 5.0 л эсвэл бензин Prius гэх мэт. Мэдэгдэхгүй болсон хэмжээг
+    ижил загварын голч утгаар нөхнө."""
+    df = df.copy()
+    prius = (df["brand"] == "Toyota") & df["model"].astype(str).str.startswith("Prius")
+    hybrid = prius | ((df["brand"] + " " + df["model"].astype(str)).isin(["Toyota Sai", "Lexus HS"]))
+    wrong_fuel = hybrid & (df["fuel"] != "Хайбрид")
+    df.loc[wrong_fuel, "fuel"] = "Хайбрид"
+    bad = ((df["fuel"] != "Цахилгаан") & (df["engine"] < 0.6)) | (prius & ~df["engine"].between(1.4, 2.0))
+    bad &= df["engine"].notna()
+    df["engine"] = df["engine"].mask(bad)
+    known = df["engine"].where((df["fuel"] != "Цахилгаан") & (df["model"] != "Бусад"))
+    typical = known.groupby([df["brand"], df["model"]]).transform("median")
+    df["engine"] = df["engine"].fillna(typical.where(df["fuel"] != "Цахилгаан"))
+    return df, int(wrong_fuel.sum()), int(bad.sum())
+
+
 def clean(df):
     """Түүхий өгөгдлийг цэвэрлэх. Тайлбар бүрийг тайланд дурдсан."""
     df = df.copy()
@@ -79,6 +126,9 @@ def clean(df):
     log["unknown_brand_removed"] = int(mask.sum())
     df = df[~mask]
 
+    # Таамгаар нөхсөн утгууд
+    df, log["rows_with_guesses"] = drop_guesses(df)
+
     # 3. Гүйлт: хэт өндөр (>1,000,000 км) утгыг алдаатай гэж үзэж хоосон болгох
     bad = df["mileage"] > 1_000_000
     log["mileage_too_high_to_nan"] = int(bad.sum())
@@ -88,12 +138,13 @@ def clean(df):
     thousands = (df["mileage"] < 1000) & (df["mileage"] > 0) & (age >= 3)
     log["mileage_x1000_fixed"] = int(thousands.sum())
     df.loc[thousands, "mileage"] = df.loc[thousands, "mileage"] * 1000
-    # 3+ настай мөртлөө 0 км — үнэмшилгүй
-    zero_old = (df["mileage"] == 0) & (age >= 3)
+    # 3+ настай мөртлөө 0 км, эсвэл 1, 2 гэх мэт санамсаргүй тоо — үнэмшилгүй
+    zero_old = (df["mileage"] < 10_000) & (thousands | (df["mileage"] == 0)) & (age >= 3)
     log["mileage_zero_old_to_nan"] = int(zero_old.sum())
     df.loc[zero_old, "mileage"] = np.nan
 
-    # 4. Мотор багтаамж: цахилгаан машинд 0 гэж үзнэ
+    # 4. Мотор багтаамж: алдаатай бичилтийг засаж, цахилгаан машинд 0 гэж үзнэ
+    df, log["hybrid_fuel_fixed"], log["engine_fixed"] = fix_engine(df)
     ev = (df["fuel"] == "Цахилгаан") & df["engine"].isna()
     df.loc[ev, "engine"] = 0.0
 
@@ -145,7 +196,7 @@ def make_preprocessor(scale=True):
         ("scale", StandardScaler() if scale else "passthrough"),
     ])
     low = Pipeline([
-        ("impute", SimpleImputer(strategy="most_frequent")),
+        ("impute", SimpleImputer(strategy="constant", fill_value="Тодорхойгүй")),
         ("ohe", OneHotEncoder(handle_unknown="ignore", min_frequency=3, sparse_output=False)),
     ])
     high = Pipeline([

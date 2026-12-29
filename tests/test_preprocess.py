@@ -40,7 +40,7 @@ def test_zero_mileage_new_car_kept():
 
 
 def test_ev_engine_set_to_zero():
-    assert clean(raw(fuel="Цахилгаан", engine=np.nan)).engine.iloc[0] == 0
+    assert clean(raw(brand="Nissan", model="Leaf", fuel="Цахилгаан", engine=np.nan)).engine.iloc[0] == 0
 
 
 def test_import_year_not_before_year():
@@ -62,3 +62,32 @@ def test_add_features_columns_and_rare_model():
     assert set(FEATURES) <= set(out.columns)
     assert out.age.iloc[0] == REF_YEAR - 2014
     assert out.car_model.iloc[0] == "Toyota (бусад загвар)"
+
+
+def test_guessed_values_are_not_learned():
+    """Зарт бичээгүй, таамгаар нөхсөн утгыг хоосолж, кузовыг ижил загварын бодит зараас авна."""
+    from preprocess import GUESSED
+    base = dict(color="Хар", interior="Хар", steering="Буруу", doors=5, drive="Бүх дугуй 4WD", city="Улаанбаатар", gearbox="Автомат")
+    every = "Хүрдний байрлал; Хөтлөгч; Төрөл; Хаалга; Гадна өнгө; Дотор өнгө"
+    df = pd.concat([
+        raw(ad_id=1, brand="BMW", model="3-сери", body="Суудлын тэрэг", **{**base, "drive": "Хойноо RWD"}, **{GUESSED: None}),
+        raw(ad_id=2, brand="BMW", model="3-сери", body="Жийп", **base, **{GUESSED: every}),
+        raw(ad_id=3, brand="Audi", model="A4", body="Жийп", **base, **{GUESSED: every}),
+        raw(ad_id=4, brand="BMW", model="X3", body="Жийп", **base, **{GUESSED: every}),
+        raw(ad_id=5, brand="BMW", model="Бусад", body="Жийп", **base, **{GUESSED: every})])
+    out = clean(df).set_index("ad_id")
+    assert out.color.notna().tolist() == [True] + [False] * 4 and out.steering.isna().sum() == 4
+    assert out.body[[1, 2, 3, 4]].tolist() == ["Суудлын тэрэг"] * 3 + ["Жийп"] and pd.isna(out.body[5])
+    assert out.drive[2] == "Хойноо RWD" and pd.isna(out.drive[3])
+
+
+def test_nonsense_mileage_becomes_nan():
+    assert np.isnan(clean(raw(mileage=2.0)).mileage.iloc[0])
+
+
+def test_impossible_engine_and_fuel_are_fixed():
+    out = clean(pd.concat([
+        raw(ad_id=1, engine=1.8), raw(ad_id=2, engine=5.0, fuel="Бензин"), raw(ad_id=3, brand="Lexus", model="LX 570", engine=5.7, fuel="Бензин"),
+        raw(ad_id=4, brand="Lexus", model="LX 570", engine=0.4, fuel="Бензин"), raw(ad_id=5, brand="Nissan", model="Leaf", engine=0.0, fuel="Цахилгаан")],
+        ignore_index=True)).set_index("ad_id")
+    assert out.engine.tolist() == [1.8, 1.8, 5.7, 5.7, 0.0] and out.fuel[2] == "Хайбрид"

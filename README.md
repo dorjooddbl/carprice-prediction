@@ -1,7 +1,8 @@
 # Тах: авто машины үнэ таамаглах систем
 
 «Өгөгдлийн ухааны төсөл» хичээлийн бие даалтын ажил. unegui.mn сайтаас цуглуулсан
-1,484 автомашины зарын өгөгдөл дээр машины үнийг таамаглах загвар бүтээж, вэб апп болгосон.
+1,484 автомашины зарын өгөгдөл дээр машины үнийг таамаглах загвар бүтээж, вэб апп болгосон. Үндсэн хувилбар нь Next.js сайт (`web/`) ба Python API (`api/`).
+Анхны Streamlit хувилбар `app/` хавтаст, шилжихээс өмнөх бүрэн төлөв нь `streamlit-v1` tag-д байгаа.
 
 ## Төслийн бүтэц
 
@@ -21,12 +22,16 @@ car_price_project/
 ├── models/
 │   ├── car_price_model.joblib         # Сургасан эцсийн загвар
 │   └── metrics.json                   # Бүх үнэлгээний үр дүн
-├── app/
+├── web/                               # Next.js сайт (үндсэн хувилбар), хөтчийн тестүүд
+├── api/
+│   ├── server.py                      # Үнэ тооцох API
+│   └── export.py                      # Машины жагсаалт, хямд зарыг web/data/meta.json руу гаргах
+├── app/                               # Өмнөх Streamlit хувилбар
 │   ├── app.py                         # Streamlit вэб апп (4 таб)
 │   ├── ui.py                          # Харагдах байдал: CSS, хөдөлгөөн, зураг, графикийн загвар
 │   └── static/                        # Golos Text фонт (OFL лиценз)
 ├── launch/                            # launchpad.mn-д гаргах текст, лого, дэлгэцийн зураг
-├── .streamlit/config.toml             # Аппын өнгө, загвар
+├── .streamlit/config.toml             # Streamlit хувилбарын өнгө, загвар
 ├── reports/
 │   ├── figures/                       # Бүх график
 │   ├── make_report.py                 # Тайлан (.docx) үүсгэх скрипт
@@ -34,7 +39,7 @@ car_price_project/
 │   ├── export_pdf.py                  # Тайланг PDF болгох, агуулгын хуудас бөглөх (macOS)
 │   ├── Тайлан_Машины_үнэ_таамаглал.docx
 │   └── Тайлан_Машины_үнэ_таамаглал.pdf
-├── requirements.txt                   # Апп-д (хувилбар тогтоосон, Streamlit Cloud ашиглана)
+├── requirements.txt                   # Streamlit хувилбарт (хувилбар тогтоосон)
 ├── requirements-dev.txt               # Notebook, тайлан, тест
 └── packages.txt                       # Streamlit Cloud-д LightGBM-д хэрэгтэй libgomp1
 ```
@@ -45,7 +50,8 @@ Python 3.12 шаардлагатай. Сангуудын хувилбар `requi
 загвар (`.joblib`) өөр хувилбар дээр ачаалагдахгүй байж болно.
 
 ```bash
-pip install -r requirements.txt        # зөвхөн апп
+pip install -r api/requirements.txt    # сайтын API
+pip install -r requirements.txt        # Streamlit хувилбар
 pip install -r requirements-dev.txt    # notebook, тайлан, тест
 ```
 
@@ -54,6 +60,7 @@ pip install -r requirements-dev.txt    # notebook, тайлан, тест
 ```bash
 python src/train.py                    # models/car_price_model.joblib-г шинэчилнэ
 python src/train.py --out other.joblib # өөр газар хадгалах
+python api/export.py                   # загвар шинэчилсний дараа: сайтын жагсаалтыг шинэчилнэ
 ```
 
 Тест ажиллуулах:
@@ -68,11 +75,17 @@ pytest -q
 jupyter nbconvert --to notebook --execute --inplace notebooks/car_price_prediction.ipynb --ExecutePreprocessor.timeout=3600
 ```
 
-Вэб апп ажиллуулах:
+Сайтыг ажиллуулах (хоёр терминал дээр, дэлгэрэнгүйг `web/README.md`-ээс):
 
 ```bash
-streamlit run app/app.py
+uvicorn server:app --app-dir api --port 8000
 ```
+
+```bash
+cd web && npm install && npm run dev   # http://localhost:3000
+```
+
+Өмнөх Streamlit хувилбар: `streamlit run app/app.py`
 
 Python кодоос шууд таамаглах:
 
@@ -109,11 +122,10 @@ predict_price({"brand": "Toyota", "model": "Prius 41", "year": 2014,
 
 Нарийвчилсан үр дүнг `reports/` доторх тайлан болон notebook-оос харна уу.
 
-## Интернэтэд байршуулах (Streamlit Community Cloud, үнэгүй)
+## Интернэтэд байршуулах
 
-1. Өөрчлөлтүүдийг GitHub руу push хийнэ.
-2. <https://share.streamlit.io> → GitHub-аар нэвтэрнэ → **Create app**.
-3. Repository: энэ repo, Branch: `main`, Main file path: `app/app.py`.
-4. **Advanced settings** → Python version: **3.12**.
-5. **Deploy** — `requirements.txt`, `packages.txt`, `.streamlit/config.toml`-г автоматаар уншина.
-   Гарсан `*.streamlit.app` холбоосыг тайландаа оруулж болно.
+Хоёр хэсгийг тусад нь байршуулна:
+
+1. **API** — Python 3.12, `pip install -r api/requirements.txt`, `uvicorn server:app --app-dir api --host 0.0.0.0 --port $PORT`.
+   LightGBM-д `libgomp1` хэрэгтэй. Байршуулах газрыг хараахан сонгоогүй.
+2. **Сайт** — Vercel зэрэг Next.js дэмждэг газар, үндсэн хавтас нь `web`. `API_URL`-д API-ийн хаягийг **build хийхээс өмнө** өгнө.
