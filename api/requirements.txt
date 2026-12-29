@@ -9,3 +9,4 @@ catboost==1.2.10
 joblib==1.6.0
 starlette==1.10.0
 uvicorn==0.54.0
+pyarrow==19.0.0
