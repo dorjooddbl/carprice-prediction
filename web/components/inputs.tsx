@@ -1,5 +1,5 @@
 "use client";
-import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { CARS, clip, OPTIONS } from "@/lib/cars";
 import { words, useWords } from "@/lib/i18n";
 import type { CarInfo, Choice } from "@/lib/types";
@@ -95,6 +95,10 @@ export function CarSearch({ label, hideLabel, value, onPick }: { label: string; 
     const parts = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
     return CARS.filter((_, i) => parts.every((p) => SEARCH[i].includes(p))).slice(0, 60);
   }, [query]);
+  // Удаан холболт дээр код ачаалагдахаас өмнө бичсэн үгийг авч үлдэнэ: эс бөгөөс Enter жагсаалтын эхний машиныг сонгоно
+  const name = value ? w.label(value) : "";
+  const typed = () => { const v = input.current?.value ?? ""; return v === name ? "" : v; };
+  useEffect(() => { if (typed()) setQuery(typed()); }, []); // зөвхөн эхний ачаалалтад
   const pick = (c?: CarInfo) => {
     if (!c) return;
     setQuery(null);
@@ -118,9 +122,9 @@ export function CarSearch({ label, hideLabel, value, onPick }: { label: string; 
       <label htmlFor={id} className={hideLabel ? "sr" : "cap"}>{label}</label>
       <div className="combo">
         <input ref={input} id={id} className="box" type="text" role="combobox" autoComplete="off" aria-expanded={open} aria-controls={`${id}l`} aria-autocomplete="list"
-          aria-activedescendant={open && found.length ? `${id}-${at}` : undefined} value={query ?? (value ? w.label(value) : "")}
+          aria-activedescendant={open && found.length ? `${id}-${at}` : undefined} value={query ?? name}
           placeholder={value ? w.label(value) : w.t("Нэрийг нь бичнэ үү, жишээ нь Prius", "Type its name, for example Prius")}
-          onFocus={() => { setQuery(""); setAt(0); }} onClick={() => { if (!open) setQuery(""); }} onBlur={() => setQuery(null)}
+          onFocus={() => { setQuery(typed()); setAt(0); }} onClick={() => { if (!open) setQuery(""); }} onBlur={() => setQuery(null)}
           onChange={(e) => { setQuery(e.target.value); setAt(0); }} onKeyDown={keys} />
         {open && (
           // mousedown-г зогсооно: эс бөгөөс талбар blur болж жагсаалт сонголтоос өмнө хаагдана

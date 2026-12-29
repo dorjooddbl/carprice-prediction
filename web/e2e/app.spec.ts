@@ -310,3 +310,17 @@ test("утсан дээр засах цонх: үнэ харагдсан хэв�
   await page.locator(".foot").scrollIntoViewIfNeeded();
   await expect(mini).toBeInViewport();
 });
+
+test("хуудас ачаалагдаж дуусаагүй үед бичсэн нэр алдагдахгүй", async ({ page }) => {
+  let release = () => {};
+  const loaded = new Promise<void>((r) => { release = r; });
+  await page.route("**/_next/static/**/*.js", async (r) => { await loaded; await r.continue(); });
+  await page.goto("/", { waitUntil: "commit" });
+  const box = page.getByRole("combobox", { name: "Машинаа хайх" });
+  await box.fill("dolphin");
+  release();
+  await expect(page.getByRole("option", { name: /BYD Dolphin/ })).toBeVisible();
+  await expect(box).toHaveValue("dolphin");
+  await box.press("Enter");
+  await expect(page.getByRole("heading", { name: "BYD Dolphin" })).toBeVisible();
+});
