@@ -4,7 +4,7 @@ import { useWords } from "@/lib/i18n";
 
 const H = 280, L = 62, R = 14, T = 26, B = 30;
 
-function ticks(lo: number, hi: number, about: number) {
+export function ticks(lo: number, hi: number, about: number) {
   const raw = (hi - lo) / about, p = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].map((k) => k * p).find((s) => s >= raw)!;
   const out = [];
@@ -12,11 +12,8 @@ function ticks(lo: number, hi: number, about: number) {
   return out;
 }
 
-/** Гүйлт нэмэгдэхэд үнэ буурах муруй. Заавал хулгана аваачих албагүй, хуруугаар ч болно. */
-export function Curve({ points, now }: { points: [number, number][]; now: number }) {
-  const { t, mil } = useWords();
-  const [hover, setHover] = useState<number | null>(null);
-  // Дэлгэцийн өргөнөөр зурна: утсан дээр бичиг жижгэрэхгүй
+/** Дэлгэцийн өргөнөөр зурна: утсан дээр бичиг жижгэрэхгүй */
+export function useWidth() {
   const svg = useRef<SVGSVGElement>(null);
   const [W, setW] = useState(720);
   useEffect(() => {
@@ -24,6 +21,14 @@ export function Curve({ points, now }: { points: [number, number][]; now: number
     watch.observe(svg.current!);
     return () => watch.disconnect();
   }, []);
+  return [svg, W] as const;
+}
+
+/** Гүйлт нэмэгдэхэд үнэ буурах муруй. Заавал хулгана аваачих албагүй, хуруугаар ч болно. */
+export function Curve({ points, now }: { points: [number, number][]; now: number }) {
+  const { t, mil } = useWords();
+  const [hover, setHover] = useState<number | null>(null);
+  const [svg, W] = useWidth();
   const prices = points.map((p) => p[1]);
   const pad = (Math.max(...prices) - Math.min(...prices)) * 0.12 || 1e6;
   const lo = Math.max(0, Math.min(...prices) - pad), hi = Math.max(...prices) + pad, far = points[points.length - 1][0];

@@ -1,12 +1,14 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, post, useApi } from "@/lib/api";
-import { carQuery, feature, findCar, newCar, POPULAR } from "@/lib/cars";
+import { carQuery, feature, findCar, hasPage, newCar, POPULAR, slug, withLook } from "@/lib/cars";
 import { useWords } from "@/lib/i18n";
 import type { Car, PriceResult, Theme } from "@/lib/types";
 import { AskPrice, SpecsForm, Usage } from "./car-form";
 import { Curve } from "./curve";
 import { CarSearch, Fold } from "./inputs";
+import { SaveButton } from "./saved";
+import { EditSheet } from "./sheet";
 import { Ads, Panel, PriceCard, PriceRoad, Reasons, Steps, VerdictCard, Welcome } from "./scene";
 
 export type Begin = (car: Car, ask?: number | null, fromAd?: boolean) => void;
@@ -102,10 +104,7 @@ function Share({ car, ask, theme, price }: { car: Car; ask: number | null; theme
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const share = async () => {
-    const q = carQuery(car, ask);
-    if (lang === "en") q.set("lang", "en");
-    if (theme === "light") q.set("theme", "light");
-    const url = `${location.origin}/?${q}`, text = `${title(car)}: ${mil(price)}`;
+    const url = location.origin + withLook("/", lang, theme, carQuery(car, ask)), text = `${title(car)}: ${mil(price)}`;
     if (navigator.share && matchMedia("(pointer: coarse)").matches) {
       try { return await navigator.share({ title: text, text, url }); } catch (e) { if ((e as Error).name === "AbortError") return; }
     }
@@ -118,6 +117,7 @@ function Share({ car, ask, theme, price }: { car: Car; ask: number | null; theme
   };
   return (
     <div className="share">
+      <SaveButton car={car} ask={ask} />
       <button className="btn" onClick={share}>{t("Үр дүнг хуваалцах", "Share this result")}</button>
       <span className="note" role="status">{said === "done" ? t("Холбоос хуулагдлаа", "Link copied") : said === "manual" ? t("Доорх холбоосыг хуулаарай", "Copy the link below") : ""}</span>
       {said === "manual" && <input className="box" readOnly value={link} aria-label={t("Холбоос", "Link")} onFocus={(e) => e.target.select()} />}
@@ -149,13 +149,12 @@ export function Result({ car, ask, setCar, setAsk, go, theme, active }: Edit & {
             </>
           )}
         </div>
-        <Panel>
-          <h3>{t("Өөрчилж үзэх", "Try changing it")}</h3>
+        <EditSheet car={shown} r={api.failed ? null : r} ask={ask} busy={api.busy}>
           <Usage car={car} onChange={setCar} />
           <AskPrice ask={ask} onChange={setAsk} />
           <Fold title={t("Нарийн үзүүлэлт", "More details")}><SpecsForm car={car} onChange={setCar} /></Fold>
           <button className="btn" onClick={() => go(0)}>{t("Өөр машин үзэх", "Check another car")}</button>
-        </Panel>
+        </EditSheet>
       </div>
       {r && !api.failed && (
         <>
@@ -168,6 +167,7 @@ export function Result({ car, ask, setCar, setAsk, go, theme, active }: Edit & {
                 <Ads ads={r.similar} />
               </>
             ) : <p className="note">{t("Төстэй зар олдсонгүй.", "No similar ads found.")}</p>}
+            {hasPage(shown) && <a className="more" href={withLook(`/${slug(shown)}`, w.lang, theme)}>{t(`${w.label(shown)}: он бүрийн үнэ, бүх мэдээлэл`, `${w.label(shown)}: price by year and more`)}</a>}
           </Panel>
           <Fold title={t("Гүйлт нэмэгдвэл үнэ нь хэр буурах вэ?", "How much does mileage lower the price?")}><Curve points={r.curve} now={shown.mileage} /></Fold>
         </>

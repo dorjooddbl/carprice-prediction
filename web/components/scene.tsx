@@ -61,9 +61,20 @@ export function PriceRoad({ car, r, ask }: { car: Car; r: Range; ask: number | n
   );
 }
 
+/** Үнэ, машины улсын дугаар шиг */
+export function Plate({ price }: { price: number }) {
+  const { t, mil } = useWords();
+  const tenths = Math.round(price / 1e5);
+  return (
+    <div className="plate" role="img" aria-label={mil(price)}>
+      <i />
+      <div className="num"><span className="n" style={vars({ to: Math.floor(tenths / 10) })} />.{tenths % 10}<small>{t("сая ₮", "million ₮")}</small></div>
+    </div>
+  );
+}
+
 export function PriceCard({ car, r }: { car: Car; r: PriceResult }) {
-  const { t, title, km, mil, span } = useWords();
-  const tenths = Math.round(r.price / 1e5);
+  const { t, title, km, span } = useWords();
   const { n, level, median_ape } = r.reliability;
   const [kind, dots, trust] = {
     "Өндөр": ["", 3, t("Найдвартай таамаглал", "Reliable estimate")] as const,
@@ -77,10 +88,7 @@ export function PriceCard({ car, r }: { car: Car; r: PriceResult }) {
   return (
     <div className="price">
       <div className="what">{title(car)}, {km(car.mileage)}</div>
-      <div className="plate" role="img" aria-label={mil(r.price)}>
-        <i />
-        <div className="num"><span className="n" style={vars({ to: Math.floor(tenths / 10) })} />.{tenths % 10}<small>{t("сая ₮", "million ₮")}</small></div>
-      </div>
+      <Plate price={r.price} />
       <p>{t(<>Ийм машиныг ихэвчлэн <b>{span(r)}</b>-ийн хооронд зарж байна.</>, <>Cars like this are usually listed at <b>{span(r)}</b>.</>)}</p>
       <div className={`trust ${kind}`}>
         <em aria-hidden="true">{[0, 1, 2].map((i) => <i key={i} className={i < dots ? "on" : ""} />)}</em>

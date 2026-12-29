@@ -59,4 +59,27 @@ def test_bad_values_are_ignored_and_bad_json_refused(prius):
 
 def test_exported_data_is_up_to_date():
     """Загвар, өгөгдөл шинэчлээд `python api/export.py` ажиллуулахаа мартвал энд баригдана."""
-    assert json.loads(export.OUT.read_text(encoding="utf-8")) == json.loads(json.dumps(export.build(), ensure_ascii=False))
+    meta = export.build()
+    assert json.loads(export.OUT.read_text(encoding="utf-8")) == json.loads(json.dumps(meta))
+    assert json.loads(export.PAGES.read_text(encoding="utf-8")) == json.loads(json.dumps(export.build_pages(meta["cars"])))
+
+
+def test_car_pages_match_the_api():
+    """Машины хуудасны үнэ нь тэр машиныг сайт дээр нээхэд гарах үнэтэй ижил, шинэ он хямд байхгүй."""
+    pages = json.loads(export.PAGES.read_text(encoding="utf-8"))
+    cars = {f"{c['brand']} {c['model']}": c for c in json.loads(export.OUT.read_text(encoding="utf-8"))["cars"]}
+    for key in list(pages)[::25]:
+        c = cars[key]
+        year = next(y for y in pages[key]["years"] if y[0] == c["year"])
+        car = {**c["usual"], "brand": c["brand"], "model": c["model"], "year": c["year"], "import_year": 2026, "mileage": c["mileage"]}
+        r = api.post("/api/prices", json={"cars": [car]}).json()["prices"][0]
+        assert year[1] == c["mileage"] and year[2:] == [round(r[k]) for k in ("price", "low", "high")], key
+        assert len(pages[key]["ads"]) == c["n"]
+    assert all(b[2] >= a[2] * 0.998 for p in pages.values() for a, b in zip(p["years"], p["years"][1:]))
+
+
+def test_prices_for_saved_cars(prius):
+    r = api.post("/api/prices", json={"cars": [prius, {**prius, "year": 2018}]}).json()["prices"]
+    assert r[0]["price"] == pytest.approx(api.post("/api/price", json={"car": prius}).json()["price"]) and r[1]["price"] > r[0]["price"]
+    for bad in ([], [prius] * 31, "x", [{"brand": "X", "model": "Y"}]):
+        assert api.post("/api/prices", json={"cars": bad}).status_code == 422

@@ -9,12 +9,12 @@ import { CarSearch, Fold, Slider } from "./inputs";
 import { Waiting } from "./price-tab";
 import { Ads, Panel, Race, Reasons, Stats } from "./scene";
 
-export function Duel({ mine, active }: { mine: Car | null; active: boolean }) {
+export function Duel({ mine, pair, active }: { mine: Car | null; pair: [Car, Car] | null; active: boolean }) {
   const w = useWords();
   const { t, label, mil } = w;
   // Хэрэглэгч энд өөрчлөх хүртэл эхний машин нь «Үнэ мэдэх» дээрхийг дагана
-  const [left, setLeft] = useState<Car | null>(null);
-  const [right, setRight] = useState<Car | null>(null);
+  const [left, setLeft] = useState(pair?.[0] ?? null);
+  const [right, setRight] = useState(pair?.[1] ?? null);
   const a = left ?? mine ?? newCar(POPULAR[1]);
   const b = right ?? newCar(POPULAR.slice(1).find((c) => !sameModel(c, mine ?? POPULAR[1]))!);
   const api = useApi<CompareResult, { a: Car; b: Car }>("compare", active ? { a, b } : null);

@@ -1,4 +1,4 @@
-"""Дэлгэцэд хэрэгтэй тогтмол өгөгдлийг web/data/meta.json руу гаргана.
+"""Дэлгэцэд хэрэгтэй тогтмол өгөгдлийг web/data/meta.json, машин бүрийн хуудасныхыг pages.json руу гаргана.
 
 Машины жагсаалт, сонголтууд, хямд зар, загварын хэмжүүр сайттай хамт очдог тул эхний дэлгэц API-г хүлээхгүй.
 Загвар эсвэл өгөгдөл шинэчлэх бүрд дахин ажиллуулна:  python api/export.py
@@ -7,10 +7,11 @@ import json
 
 import pandas as pd
 
-from server import CHOICES, MAX_KM, ROOT, THIS_YEAR, ad, bundle, missing, reliability
+from server import CHOICES, MAX_KM, ROOT, THIS_YEAR, ad, bundle, missing, predict_many, reliability
 
 OTHER = "Бусад"
 OUT = ROOT / "web" / "data" / "meta.json"
+PAGES = ROOT / "web" / "data" / "pages.json"
 
 
 def below_market(L, spread=2, least=3):
@@ -55,6 +56,31 @@ def build():
                         "levels": levels, "tuned": table(M["tuned_results"]), "baseline": table(M["baseline_results"])}}
 
 
+def build_pages(cars):
+    """Машин бүрийн хуудас: зар байсан он бүрийн тооцсон үнэ, бодит зарууд.
+
+    Гүйлтийг насанд нь тааруулна (тухайн загварын ердийн жилийн гүйлтээр), үлдсэн нь сайтын анхны утгатай ижил."""
+    L, rows, where = bundle["listings"], [], []
+    for c in cars:
+        if c["model"] == OTHER:
+            continue
+        per_year = c["mileage"] / max(THIS_YEAR - c["year"], 1)
+        for y in range(c["years"][0], c["years"][1] + 1):
+            km = c["mileage"] if y == c["year"] else min(300_000, round(per_year * (THIS_YEAR - y) / 5000) * 5000)
+            rows.append({**c["usual"], "brand": c["brand"], "model": c["model"], "year": y, "import_year": THIS_YEAR, "mileage": km})
+            where.append(f"{c['brand']} {c['model']}")
+    pages = {}
+    for key, car, p in zip(where, rows, predict_many(rows, bundle).itertuples()):
+        page = pages.setdefault(key, {"years": [], "ads": []})
+        page["years"].append([car["year"], car["mileage"], round(p.price), round(p.low), round(p.high)])
+    for x in L.itertuples():
+        if f"{x.brand} {x.model}" in pages:
+            pages[f"{x.brand} {x.model}"]["ads"].append(ad(x))
+    return pages
+
+
 if __name__ == "__main__":
-    OUT.write_text(json.dumps(build(), ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(f"{OUT.relative_to(ROOT)}: {OUT.stat().st_size / 1024:.0f} KB")
+    meta = build()
+    for path, data in ((OUT, meta), (PAGES, build_pages(meta["cars"]))):
+        path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        print(f"{path.relative_to(ROOT)}: {path.stat().st_size / 1024:.0f} KB")

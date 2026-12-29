@@ -21,6 +21,7 @@ from predict import (compare_cars, explain, load_bundle, predict_many, predict_p
 THIS_YEAR = 2026  # өгөгдөл цуглуулсан он; өгөгдөл шинэчлэхэд app/app.py-тай хамт солино
 MAX_KM = 999_999
 MAX_BODY = 50_000
+MAX_CARS = 30
 CHOICES = ("fuel", "drive", "body", "steering", "gearbox", "color", "interior", "condition", "leasing", "city", "district")
 bundle = load_bundle()
 
@@ -74,6 +75,14 @@ def price(body):
             "curve": [[k, float(p)] for k, p in zip(xs, curve)]}
 
 
+def prices(body):
+    """Хадгалсан машинуудын үнийг нэг хүсэлтээр."""
+    cars = body.get("cars")
+    if not isinstance(cars, list) or not 0 < len(cars) <= MAX_CARS:
+        raise HTTPException(422, f"1-{MAX_CARS} cars are required")
+    return {"prices": predict_many([clean_car(c) for c in cars], bundle).astype(float).to_dict("records")}
+
+
 def compare(body):
     """parts: хямдаас үнэтэй машин руу шилжихэд үнийг юу хэдээр өөрчилснийг харуулна."""
     a, b = clean_car(body.get("a")), clean_car(body.get("b"))
@@ -115,5 +124,5 @@ async def failed(_, exc):
 
 
 app = Starlette(routes=[Route("/api/health", health),
-                        *(Route(f"/api/{fn.__name__}", endpoint(fn), methods=["POST"]) for fn in (price, compare, parse))],
+                        *(Route(f"/api/{fn.__name__}", endpoint(fn), methods=["POST"]) for fn in (price, prices, compare, parse))],
                 exception_handlers={HTTPException: failed})

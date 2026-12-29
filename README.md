@@ -25,7 +25,7 @@ car_price_project/
 ├── web/                               # Next.js сайт (үндсэн хувилбар), хөтчийн тестүүд
 ├── api/
 │   ├── server.py                      # Үнэ тооцох API
-│   └── export.py                      # Машины жагсаалт, хямд зарыг web/data/meta.json руу гаргах
+│   └── export.py                      # Машины жагсаалт, хямд зар, машин бүрийн үнийг web/data/ руу гаргах
 ├── app/                               # Өмнөх Streamlit хувилбар
 │   ├── app.py                         # Streamlit вэб апп (4 таб)
 │   ├── ui.py                          # Харагдах байдал: CSS, хөдөлгөөн, зураг, графикийн загвар
@@ -128,4 +128,4 @@ predict_price({"brand": "Toyota", "model": "Prius 41", "year": 2014,
 
 1. **API** — Python 3.12, `pip install -r api/requirements.txt`, `uvicorn server:app --app-dir api --host 0.0.0.0 --port $PORT`.
    LightGBM-д `libgomp1` хэрэгтэй. Байршуулах газрыг хараахан сонгоогүй.
-2. **Сайт** — Vercel зэрэг Next.js дэмждэг газар, үндсэн хавтас нь `web`. `API_URL`-д API-ийн хаягийг **build хийхээс өмнө** өгнө.
+2. **Сайт** — Vercel зэрэг Next.js дэмждэг газар, үндсэн хавтас нь `web`. `API_URL`-д API-ийн, `SITE_URL`-д сайтын хаягийг **build хийхээс өмнө** өгнө.

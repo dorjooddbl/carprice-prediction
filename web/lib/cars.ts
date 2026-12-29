@@ -1,5 +1,5 @@
 import raw from "@/data/meta.json";
-import { VALUES_EN, type Words } from "./i18n-core";
+import { VALUES_EN, words, type Words } from "./i18n-core";
 import { CHOICES, type Car, type CarInfo, type Choice, type Lang, type Meta, type Range, type Theme } from "./types";
 
 export const meta = raw as unknown as Meta;
@@ -15,6 +15,10 @@ export const FALLBACK: Partial<Record<Choice, string>> = {
 export const clip = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const sameModel = (a: { brand: string; model: string }, b: { brand: string; model: string }) => a.brand === b.brand && a.model === b.model;
 export const findCar = (brand?: string, model?: string) => CARS.find((c) => c.brand === brand && c.model === model);
+
+/** Машины хуудасны хаяг: BMW 3-сери → bmw-3-series */
+export const slug = (c: { brand: string; model: string }) => words("en").label(c).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+export const hasPage = (c: { model: string }) => c.model !== "Бусад";
 
 /** Загварын түгээмэл утгаар бөглөсөн машин; known нь зар, холбоосоос уншсан утгууд */
 export function newCar(info: CarInfo, known: Partial<Car> = {}): Car {
@@ -54,7 +58,16 @@ export function carQuery(car: Car, ask: number | null) {
 }
 
 export type Query = Record<string, string | string[] | undefined>;
-export type Start = { lang: Lang; theme: Theme; car: Car | null; ask: number | null };
+/** Табууд хаягийн мөрөнд ямар нэртэй вэ */
+export const TABS = ["price", "compare", "deals", "about", "saved"] as const;
+export type Start = { lang: Lang; theme: Theme; tab: number; car: Car | null; ask: number | null };
+
+/** Хэл, горимыг холбоос дагуулж явна */
+export function withLook(path: string, lang: Lang, theme: Theme, q = new URLSearchParams()) {
+  if (lang === "en") q.set("lang", "en");
+  if (theme === "light") q.set("theme", "light");
+  return q.size ? `${path}?${q}` : path;
+}
 
 /** Холбоосны утгуудыг уншина. Буруу утгыг үл тоомсорлоно. */
 export function readQuery(q: Query): Start {
@@ -64,7 +77,8 @@ export function readQuery(q: Query): Start {
     const v = s ? Number(s) : NaN;
     return Number.isFinite(v) ? clip(v, lo, hi) : undefined;
   };
-  const start: Start = { lang: one("lang") === "en" ? "en" : "mn", theme: one("theme") === "light" ? "light" : "dark", car: null, ask: null };
+  const start: Start = { lang: one("lang") === "en" ? "en" : "mn", theme: one("theme") === "light" ? "light" : "dark",
+    tab: Math.max(0, TABS.findIndex((x) => x === one("tab"))), car: null, ask: null };
   const info = findCar(one("brand"), one("model"));
   if (!info) return start;
   const known: Partial<Car> = {

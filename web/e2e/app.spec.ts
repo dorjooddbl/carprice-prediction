@@ -6,6 +6,14 @@ const ask = (p: Page) => p.getByLabel(/^Хэдээр зарж байна вэ|^W
 const km = (p: Page) => p.getByRole("textbox", { name: /^Хэдэн км/ }).first();
 const slide = (p: Page, name: RegExp, v: number) => p.getByRole("slider", { name }).first().fill(`${v}`);
 
+/** Утсан дээр засах талбар доороос гарч ирдэг цонхонд байна */
+const edit = async (p: Page) => {
+  const open = p.locator(".btn.edit");
+  await expect(plate(p)).toBeVisible();
+  if (await open.isVisible()) await open.click();
+};
+const PRIUS = "/?brand=Toyota&model=Prius 41&year=2013&import=2026&km=170000";
+
 let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
   errors = [];
@@ -25,6 +33,7 @@ test("гурван алхмаар үнэ, дүгнэлт гарна", async ({ p
   await button(page, "Үнийг харах").click();
   await expect(page.locator(".what")).toContainText("Toyota Prius 41, 2015 он");
   await expect(page.locator(".verdict")).toHaveCount(0);
+  await edit(page);
   await ask(page).fill("500");
   await expect(page.locator(".verdict")).toContainText("Үнэтэй байна");
   await ask(page).fill("1");
@@ -42,6 +51,7 @@ test("хайлтаар ховор машин ч олдож, үнэлэгдэнэ
     await box.press("Enter");
     await button(page, "Үнийг харах").click();
     await expect(page.locator(".what")).toContainText(name);
+    await edit(page);
     await button(page, "Өөр машин үзэх").click();
   }
   await page.getByRole("combobox", { name: "Машинаа хайх" }).fill("qqq");
@@ -93,6 +103,7 @@ test("хаяг нь ижил үр дүнг дахин нээнэ", async ({ page
   await page.getByText("Тийм", { exact: true }).first().click();
   await ask(page).fill("41,5");
   await button(page, "Үнийг харах").click();
+  await edit(page);
   await page.getByText("Нарийн үзүүлэлт").click();
   await page.getByLabel("Гадна өнгө").selectOption("Улаан");
   await page.getByRole("textbox", { name: "Мотор (литр)" }).fill("3.0");
@@ -138,8 +149,10 @@ test("англи хувилбарт монгол үг үлдэхгүй, хэл �
   expect(await cyrillic()).toEqual([]);
   await button(page, "Show the price").click();
   await expect(plate(page)).toBeVisible();
+  await edit(page);
   await page.getByText("More details").click();
   expect(await cyrillic()).toEqual([]);
+  if (await button(page, "Done").isVisible()) await button(page, "Done").click();
   for (const name of ["Compare", "Good deals", "About"]) {
     await page.getByRole("tab", { name }).click();
     if (name === "Compare") await expect(page.getByText(/is worth .* more/)).toBeVisible();
@@ -185,4 +198,115 @@ test("API унасан ч сайт унахгүй, дахин оролдоно",
   await page.unroute("**/api/price");
   await button(page, "Дахин оролдох").click();
   await expect(plate(page)).toBeVisible();
+});
+
+test("машины хуудас: үнэ нь сайтынхтай ижил, график, зар, холбоостой", async ({ page }) => {
+  await page.goto("/toyota-prius-41");
+  await expect(page).toHaveTitle(/^Toyota Prius 41 үнэ/);
+  await expect(page.locator(".years .ad")).toHaveCount(91);
+  await page.locator(".years svg").hover();
+  await expect(page.locator(".years .tip")).toContainText(/20\d\d он: .* зар/);
+  await page.getByText("Хүснэгтээр харах").click();
+  await expect(page.getByRole("row", { name: /^2013/ })).toContainText("170,000 км");
+  await expect(page.locator(".ads a").first()).toHaveAttribute("href", /unegui\.mn/);
+  const price = await plate(page).getAttribute("aria-label");
+  await page.getByRole("link", { name: "Өөрийн машинаа бодуулах" }).click();
+  await expect(page.locator(".what")).toContainText("Toyota Prius 41, 2013 он, 170,000 км");
+  await expect(plate(page)).toHaveAttribute("aria-label", price!);
+  await page.getByRole("link", { name: /он бүрийн үнэ, бүх мэдээлэл/ }).click();
+  await expect(page).toHaveURL(/\/toyota-prius-41$/);
+});
+
+test("машины хуудас англиар бүрэн, хэл горим дагаж явна, буруу хаяг 404", async ({ page }) => {
+  await page.goto("/bmw-3-series?lang=en&theme=light");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("BMW 3 Series price in Mongolia");
+  expect((await page.locator(".app").innerText()).split("\n").filter((x) => /[\u0400-\u04ff]/.test(x) && x !== "МН")).toEqual([]);
+  await page.getByRole("link", { name: "Compare" }).click();
+  await expect(page.getByRole("tab", { name: "Compare" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".app")).toHaveAttribute("data-theme", "light");
+  await page.getByRole("link", { name: "Prices for every car" }).click();
+  await page.getByRole("link", { name: "Lexus RX 450", exact: true }).click();
+  await expect(page).toHaveURL(/lexus-rx-450\?lang=en&theme=light/);
+  expect((await page.request.get("/no-such-car")).status()).toBe(404);
+});
+
+test("sitemap дахь хуудас бүр нээгдэнэ", async ({ request }, info) => {
+  test.skip(info.project.name === "phone", "дэлгэцээс хамаарахгүй");
+  const urls = [...(await (await request.get("/sitemap.xml")).text()).matchAll(/<loc>([^<]+)/g)].map((m) => new URL(m[1]).pathname);
+  expect(urls.length).toBeGreaterThan(80);
+  expect(new Set(urls).size).toBe(urls.length);
+  const codes = await Promise.all(urls.map(async (u) => [u, (await request.get(u)).status()]));
+  expect(codes.filter(([, c]) => c !== 200)).toEqual([]);
+});
+
+test("хуваалцах зураг: холбоос бүр өөрийн зурагтай, эвдэрхий утганд унахгүй", async ({ page }) => {
+  const image = async (path: string) => {
+    await page.goto(path);
+    const u = new URL((await page.locator('meta[property="og:image"]').getAttribute("content"))!);
+    const r = await page.request.get(u.pathname + u.search);
+    expect(r.status()).toBe(200);
+    expect(r.headers()["content-type"]).toBe("image/png");
+    return (await r.body()).toString("base64");
+  };
+  const all = [await image("/"), await image("/toyota-prius-41"), await image(`${PRIUS}&ask=16`), await image(`${PRIUS}&ask=60`), await image(`${PRIUS}&lang=en`)];
+  expect(new Set(all).size).toBe(all.length);
+  for (const q of ["car=nope", "brand=X&model=Y", "brand=Toyota&model=Prius 41&year=abc&ask=nan"]) expect((await page.request.get(`/og?${q}`)).status()).toBe(200);
+});
+
+test("машинаа хадгалж, дахин нээхэд үлдэж, хоёрыг харьцуулна", async ({ page }) => {
+  await page.goto(`${PRIUS}&ask=60`);
+  await button(page, "Хадгалах").click();
+  await expect(button(page, "Хадгалсан")).toHaveAttribute("aria-pressed", "true");
+  for (const m of ["lexus-rx-450", "toyota-harrier"]) {
+    await page.goto(`/${m}`);
+    await button(page, "Хадгалах").click();
+  }
+  await page.getByRole("link", { name: "Хадгалсан машинууд: 3" }).click();
+  const rows = page.locator(".saved li");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: "Prius 41" })).toContainText("үнэтэй");
+  await expect(rows.first()).toContainText("сая ₮");
+  await expect(button(page, "Хоёрыг харьцуулах")).toBeDisabled();
+  await rows.nth(0).getByRole("checkbox").check();
+  await rows.nth(1).getByRole("checkbox").check();
+  await button(page, "Хоёрыг харьцуулах").click();
+  await expect(page.locator(".lap .say").first()).toContainText("Toyota Harrier");
+  await expect(page.locator(".lap .say").last()).toContainText("Lexus RX 450");
+  await page.reload();
+  await page.getByRole("button", { name: "Хадгалсан машинууд: 3" }).click();
+  await page.getByRole("button", { name: /Toyota Harrier.*хасах/ }).click();
+  await expect(rows).toHaveCount(2);
+  await rows.filter({ hasText: "Prius 41" }).locator(".open").click();
+  await expect(page.locator(".what")).toContainText("Prius 41");
+  await expect(page.locator(".verdict")).toContainText("Үнэтэй байна");
+});
+
+test("эвдэрхий хадгалсан өгөгдөл сайтыг унагахгүй", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("takh-saved", '["brand=X&model=Y", 5, "brand=Toyota&model=Prius+41"]'));
+  await page.goto("/?tab=saved");
+  await expect(page.locator(".saved li")).toHaveCount(1);
+  await expect(page.locator(".saved b")).toContainText("сая");
+});
+
+test("утсан дээр засах цонх: үнэ харагдсан хэвээр, «буцах» товчоор хаагдана", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "зөвхөн утсанд");
+  await page.goto(`${PRIUS}&ask=24`);
+  await edit(page);
+  const mini = page.locator(".mini"), sheet = page.locator(".sheet");
+  await expect(mini).toBeInViewport({ ratio: 1 });
+  const before = await mini.locator("b").innerText();
+  await slide(page, /^Хэдэн онд үйлдвэрлэсэн/, 2017);
+  await expect(mini.locator("b")).not.toHaveText(before);
+  await expect(mini).toContainText("Хямд");
+  await page.goBack();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(".what")).toContainText("2017 он");
+  await expect(page).toHaveURL(/year=2017/);
+  await page.locator(".btn.edit").click();
+  await button(page, "Болсон").click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(".btn.edit")).toBeFocused();
+  await expect(mini).toHaveCount(0);
+  await page.locator(".foot").scrollIntoViewIfNeeded();
+  await expect(mini).toBeInViewport();
 });
