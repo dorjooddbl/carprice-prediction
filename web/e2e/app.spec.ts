@@ -191,6 +191,17 @@ test("хямд зарын шүүлтүүр хоосон үед тайлбарл�
   await expect(page.getByText("Ийм зар олдсонгүй")).toBeVisible();
 });
 
+test("API унтаж байсан бол сэртэл нь өөрөө хүлээнэ", async ({ page }) => {
+  let calls = 0;
+  await page.route("**/api/price", (r) => (++calls === 1 ? r.fulfill({ status: 503, body: "waking" }) : r.continue()));
+  const woken = page.waitForRequest("**/api/health");
+  await page.goto("/?brand=Toyota&model=Prius+41&year=2013&import=2026&km=170000");
+  await woken;
+  await expect(page.locator(".plate").first()).toBeVisible({ timeout: 15_000 });
+  await expect(button(page, "Дахин оролдох")).toHaveCount(0);
+  expect(calls).toBeGreaterThan(1);
+});
+
 test("API унасан ч сайт унахгүй, дахин оролдоно", async ({ page }) => {
   await page.route("**/api/price", (r) => r.abort());
   await page.goto("/?brand=Toyota&model=Prius 41");

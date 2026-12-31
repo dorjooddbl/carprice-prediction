@@ -1,0 +1,18 @@
+# Python API-г Render-ийн үнэгүй төлөвлөгөөнд байршуулна. Алхам алхмаар: DEPLOY.md
+services:
+  - type: web
+    name: takh-api
+    runtime: docker
+    plan: free
+    region: singapore # Монголд хамгийн ойр; үүсгэсний дараа солих боломжгүй
+    branch: main
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass # GitHub тест тэнцсэний дараа л шинэчилнэ
+    buildFilter: # зөвхөн сайт (web/) өөрчлөгдөхөд API-г дахин угсрахгүй
+      paths:
+        - api/**
+        - src/**
+        - models/**
+        - .dockerignore

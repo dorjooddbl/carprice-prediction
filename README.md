@@ -124,8 +124,7 @@ predict_price({"brand": "Toyota", "model": "Prius 41", "year": 2014,
 
 ## Интернэтэд байршуулах
 
-Хоёр хэсгийг тусад нь байршуулна:
+Алхам алхмаар заавар: [`DEPLOY.md`](DEPLOY.md).
 
-1. **API** — Python 3.12, `pip install -r api/requirements.txt`, `uvicorn server:app --app-dir api --host 0.0.0.0 --port $PORT`.
-   LightGBM-д `libgomp1` хэрэгтэй. Байршуулах газрыг хараахан сонгоогүй.
-2. **Сайт** — Vercel зэрэг Next.js дэмждэг газар, үндсэн хавтас нь `web`. `API_URL`-д API-ийн, `SITE_URL`-д сайтын хаягийг **build хийхээс өмнө** өгнө.
+1. **API** — Render (үнэгүй), `render.yaml` ба `api/Dockerfile`.
+2. **Сайт** — Vercel (Hobby), үндсэн хавтас нь `web`. `API_URL`-д API-ийн хаягийг **build хийхээс өмнө** өгнө.

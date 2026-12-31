@@ -32,3 +32,21 @@ jobs:
       - run: pip install -r api/requirements.txt
       - run: npm ci && npx next typegen && npm run typecheck && npm run build && npm test
         working-directory: web
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f api/Dockerfile -t takh-api .
+      # Render-ийн үнэгүй сервертэй ижил хэмжээ: 512 MB, 0.1 CPU
+      - run: docker run -d --name api -m 512m --memory-swap 512m --cpus 0.1 -e PORT=10000 -p 10000:10000 takh-api
+      - name: Асаж, үнэ гаргах
+        run: |
+          time timeout 240 sh -c 'until curl -sf localhost:10000/api/health; do sleep 1; done'
+          for i in 1 2 3; do
+            curl -sf -m 60 -w ' %{time_total}s\n' -H 'Content-Type: application/json' -o /tmp/price.json \
+              -d '{"car":{"brand":"Toyota","model":"Prius 41","year":2013,"import_year":2026,"mileage":170000}}' localhost:10000/api/price
+          done
+          head -c 200 /tmp/price.json; echo
+          docker stats --no-stream api; docker images takh-api
+      - if: failure()
+        run: docker logs api

@@ -20,7 +20,7 @@ export function Waiting({ failed, slow, retry }: { failed: boolean; slow: boolea
     <Panel className="waiting">
       <p role="status">
         {failed ? t("Үнийг тооцож чадсангүй. Интернэт холболтоо шалгаад дахин оролдоорой.", "We could not work out the price. Check your connection and try again.")
-          : slow ? t("Сервер сэрж байна, түр хүлээгээрэй…", "The server is waking up, one moment…") : t("Үнийг тооцож байна…", "Working out the price…")}
+          : slow ? t("Тооцоолуур сэрж байна. 1–2 минут болж магадгүй, хуудсаа нээлттэй үлдээгээрэй…", "The calculator is waking up. This can take a minute or two, please keep this page open…") : t("Үнийг тооцож байна…", "Working out the price…")}
       </p>
       {failed && <button className="btn" onClick={retry}>{t("Дахин оролдох", "Try again")}</button>}
     </Panel>
@@ -60,7 +60,7 @@ export function Choose({ begin }: { begin: Begin }) {
         <p className="note">{t("Зарын холбоосыг хуулж тавибал машиныг нь бид бөглөнө.", "Paste the link and we will fill in the car for you.")}</p>
         <form className="link-form" onSubmit={send}>
           <input className="box" type="text" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t("Зарын холбоос", "Ad link")} placeholder="https://www.unegui.mn/adv/..." />
-          <button className="btn main" disabled={state === "busy"}>{t("Зарыг шалгах", "Check this ad")}</button>
+          <button className="btn main" disabled={state === "busy"}>{state === "busy" ? t("Шалгаж байна…", "Checking…") : t("Зарыг шалгах", "Check this ad")}</button>
           {(state === "unknown" || state === "failed") && (
             <p className="alert" role="alert">
               {state === "unknown" ? t("Энэ холбоосоос машиныг таньсангүй. Дээрх хайлтаас машинаа сонгоорой.", "We could not recognise a car in this link. Please search for it above.")

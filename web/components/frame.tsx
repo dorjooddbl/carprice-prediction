@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, type ReactNode, type Ref } from "react";
+import { wake } from "@/lib/api";
 import { withLook } from "@/lib/cars";
 import { words, WordsProvider } from "@/lib/i18n";
 import { useSaved } from "@/lib/saved";
@@ -20,6 +21,7 @@ export function Frame({ lang, theme, setLang, setTheme, nav, children, top, home
   const { list } = useSaved();
   const dark = theme === "dark";
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  useEffect(wake, []);
   const logo = (
     <>
       <img src="/logo.svg" alt="" width={46} height={46} />
