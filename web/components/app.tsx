@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { carQuery, TABS, withLook, type Start } from "@/lib/cars";
 import { words } from "@/lib/i18n";
-import { Frame } from "./frame";
+import { Frame, TabIcon } from "./frame";
 import type { Car, Lang, Theme } from "@/lib/types";
 import { About, Deals, Duel } from "./other-tabs";
 import { Choose, Details, Result, type Begin } from "./price-tab";
@@ -74,7 +74,7 @@ export function App({ start }: { start: Start }) {
   ];
   const nav = (
     <div className="tabs" role="tablist" onKeyDown={arrows}>
-      {tabs.map((name, i) => <button key={i} id={`tab${i}`} role="tab" aria-selected={tab === i} aria-controls={`view${i}`} tabIndex={tab === i || (tab === SAVED && !i) ? 0 : -1} onClick={() => setTab(i)}>{name}</button>)}
+      {tabs.map((name, i) => <button key={i} id={`tab${i}`} role="tab" aria-selected={tab === i} aria-controls={`view${i}`} tabIndex={tab === i || (tab === SAVED && !i) ? 0 : -1} onClick={() => { setTab(i); window.scrollTo(0, 0); }}><TabIcon i={i} />{name}</button>)}
     </div>
   );
   return (

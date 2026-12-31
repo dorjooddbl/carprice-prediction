@@ -11,6 +11,15 @@ const Sun = () => <svg {...icon}><circle cx="12" cy="12" r="4.5" /><path d="M12 
 const Moon = () => <svg {...icon}><path d="M20 14.500A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500Z" /></svg>;
 export const Mark = ({ on = false }: { on?: boolean }) => <svg {...icon} fill={on ? "currentColor" : "none"}><path d="M6 3.500h12v17l-6-4.500-6 4.500Z" /></svg>;
 
+// Үндсэн дөрвөн цэсний дүрс, зөвхөн утсан дээр харагдана: үнийн шошго, хоёр тийш сум, хувь, мэдээлэл
+const TAB_ICONS = [
+  <><path d="M12.500 3H20a1 1 0 0 1 1 1v7.500L11.500 21 3 12.500Z" /><circle cx="16.500" cy="7.500" r="1.300" /></>,
+  <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
+  <><path d="M19 5 5 19" /><circle cx="7.500" cy="7.500" r="2.500" /><circle cx="16.500" cy="16.500" r="2.500" /></>,
+  <><circle cx="12" cy="12" r="9" /><path d="M12 11v5.500M12 7.500v.01" /></>,
+];
+export const TabIcon = ({ i }: { i: number }) => <svg {...icon} width={24} height={24}>{TAB_ICONS[i]}</svg>;
+
 type Look = { lang: Lang; theme: Theme; setLang: (l: Lang) => void; setTheme: (t: Theme) => void };
 type Props = Look & { nav: ReactNode; children: ReactNode; top?: Ref<HTMLDivElement>; home?: boolean; onSaved?: () => void };
 

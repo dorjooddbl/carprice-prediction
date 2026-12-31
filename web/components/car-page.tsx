@@ -5,7 +5,7 @@ import { useWords } from "@/lib/i18n";
 import type { YearRow } from "@/lib/pages";
 import type { Ad, Car, CarInfo, Lang, Theme } from "@/lib/types";
 import { Fold } from "./inputs";
-import { Frame } from "./frame";
+import { Frame, TabIcon } from "./frame";
 import { SaveButton } from "./saved";
 import { Ads, Panel, Plate, Sky } from "./scene";
 import { YearChart } from "./year-chart";
@@ -26,7 +26,7 @@ function Links({ lang, theme }: Look) {
   const names = [t("Үнэ мэдэх", "Get a price"), t("Харьцуулах", "Compare"), t("Хямд зар", "Good deals"), t("Тухай", "About")];
   return (
     <nav className="tabs" aria-label={t("Үндсэн цэс", "Main menu")}>
-      {names.map((n, i) => <a key={n} href={withLook("/", lang, theme, i ? new URLSearchParams({ tab: TABS[i] }) : undefined)}>{n}</a>)}
+      {names.map((n, i) => <a key={n} href={withLook("/", lang, theme, i ? new URLSearchParams({ tab: TABS[i] }) : undefined)}><TabIcon i={i} />{n}</a>)}
     </nav>
   );
 }

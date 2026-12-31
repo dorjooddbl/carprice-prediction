@@ -194,12 +194,13 @@ test("хямд зарын шүүлтүүр хоосон үед тайлбарл�
 test("API унтаж байсан бол сэртэл нь өөрөө хүлээнэ", async ({ page }) => {
   let calls = 0;
   await page.route("**/api/price", (r) => (++calls === 1 ? r.fulfill({ status: 503, body: "waking" }) : r.continue()));
-  const woken = page.waitForRequest("**/api/health");
+  let pings = 0;
+  await page.route("**/api/health", (r) => (++pings === 1 ? r.fulfill({ status: 502, body: "waking" }) : r.continue()));
   await page.goto("/?brand=Toyota&model=Prius+41&year=2013&import=2026&km=170000");
-  await woken;
   await expect(page.locator(".plate").first()).toBeVisible({ timeout: 15_000 });
   await expect(button(page, "Дахин оролдох")).toHaveCount(0);
   expect(calls).toBeGreaterThan(1);
+  await expect.poll(() => pings).toBe(2);
 });
 
 test("API унасан ч сайт унахгүй, дахин оролдоно", async ({ page }) => {
@@ -297,6 +298,26 @@ test("эвдэрхий хадгалсан өгөгдөл сайтыг унага
   await page.goto("/?tab=saved");
   await expect(page.locator(".saved li")).toHaveCount(1);
   await expect(page.locator(".saved b")).toContainText("сая");
+});
+
+test("цэс утсан дээр доод талд тогтож, компьютер дээр дээрээ үлдэнэ", async ({ page }, info) => {
+  const phone = info.project.name === "phone", height = page.viewportSize()!.height;
+  const tabs = page.locator(".tabs");
+  for (const path of [`${PRIUS}&ask=24`, "/toyota-prius-41"]) {
+    await page.goto(path);
+    await expect(page.locator(".plate").first()).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 600));
+    if (!phone) { await expect(tabs).not.toBeInViewport(); continue; }
+    const box = (await tabs.boundingBox())!;
+    expect(Math.round(box.y + box.height)).toBe(height);
+  }
+  if (!phone) return;
+  await page.goto(`${PRIUS}&ask=24`);
+  const [button, bar] = [(await page.locator(".btn.edit").boundingBox())!, (await tabs.boundingBox())!];
+  expect(button.y + button.height).toBeLessThan(bar.y);
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await page.getByRole("tab", { name: "Хямд зар" }).click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test("утсан дээр засах цонх: үнэ харагдсан хэвээр, «буцах» товчоор хаагдана", async ({ page }, info) => {

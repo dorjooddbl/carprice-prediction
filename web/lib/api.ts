@@ -10,20 +10,25 @@ export class ApiError extends Error {
 const WAKING = [502, 503, 504]; // үнэгүй сервер унтаж байгаад сэрэх үеийн хариу
 const PATIENCE = 150_000;
 
+/** Унтаж байсан сервер сэрэх зуур 502 өгдөг тул бэлэн болтол нь дахин оролдоно. */
+async function request(path: string, init: RequestInit): Promise<Response> {
+  const giveUp = Date.now() + PATIENCE;
+  for (;;) {
+    const r = await fetch(`/api/${path}`, init);
+    if (r.ok) return r;
+    if (!WAKING.includes(r.status) || Date.now() > giveUp) throw new ApiError(r.status);
+    await new Promise((next) => setTimeout(next, 3000));
+    init.signal?.throwIfAborted();
+  }
+}
+
 /** Хуудас нээгдмэгц API-г сэрээнэ: хүн машинаа сонгож дуустал бэлэн болох магадлалтай. */
 export function wake() {
-  fetch("/api/health", { cache: "no-store" }).catch(() => {});
+  request("health", { cache: "no-store" }).catch(() => {});
 }
 
 export async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const giveUp = Date.now() + PATIENCE;
-  for (;;) {
-    const r = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
-    if (r.ok) return r.json();
-    if (!WAKING.includes(r.status) || Date.now() > giveUp) throw new ApiError(r.status);
-    await new Promise((next) => setTimeout(next, 3000));
-    signal?.throwIfAborted();
-  }
+  return (await request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal })).json();
 }
 
 /**
