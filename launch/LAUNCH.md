@@ -15,7 +15,7 @@
 
 > Машины зарын үнэ хямд уу, үнэтэй юу гэдгийг 1,479 бодит зартай харьцуулж хэлнэ
 
-**Туршиж үзэх холбоос:** `https://<сайтын-хаяг>`
+**Туршиж үзэх холбоос:** `https://takh-mn.vercel.app`
 **Хандалт:** Хүн бүрд нээлттэй
 **Платформ:** Веб
 **Ангилал:** Хиймэл оюун
@@ -46,7 +46,7 @@
 > Pick a car, set its year and mileage, and get its market price in Mongolia. Add the asking price to see whether
 > it is a good deal, compare two cars, or browse ads priced below our estimate. Free, no sign-up.
 
-Англи хувилбарыг шууд нээх холбоос: `https://<сайтын-хаяг>/?lang=en` (анхдагч нь шөнийн горим, өдрийнх: `&theme=light`)
+Англи хувилбарыг шууд нээх холбоос: `https://takh-mn.vercel.app/?lang=en` (анхдагч нь шөнийн горим, өдрийнх: `&theme=light`)
 
 **Анхны сэтгэгдэл (launch хийсний дараа өөрөө бичих)**
 
